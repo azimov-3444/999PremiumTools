@@ -33,11 +33,12 @@ const ProductModal = ({ product, onClose, onAddToCart, onToggleFavourite, isFavo
         return () => window.removeEventListener('keydown', handleKeyDown);
     }, [onClose]);
 
-    // Prevent body scrolling when modal is open
+    // Prevent body scrolling when modal is open (restore previous value cleanly on close)
     useEffect(() => {
+        const previousOverflow = document.body.style.overflow;
         document.body.style.overflow = 'hidden';
         return () => {
-            document.body.style.overflow = 'unset';
+            document.body.style.overflow = previousOverflow;
         };
     }, []);
 

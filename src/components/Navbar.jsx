@@ -50,7 +50,7 @@ const Navbar = ({ currentUser, onLogout, onNavigate, favouritesCount = 0, cartCo
 
   return (
     <>
-      <header className="sticky top-0 z-50 border-b border-outline-variant/80 bg-surface/88 backdrop-blur-xl">
+      <header className="sticky top-0 z-50 border-b border-outline-variant/80 bg-surface/95 shadow-[0_1px_0_rgba(18,19,22,0.03)] backdrop-blur-sm">
         <div className="container mx-auto px-4 lg:px-6">
           <div className="flex h-16 items-center justify-between gap-3">
             {/* Brand Hallmark */}
@@ -230,7 +230,7 @@ const Navbar = ({ currentUser, onLogout, onNavigate, favouritesCount = 0, cartCo
       {/* Material 3 Mobile Bottom Navigation Bar (Thumb-Zone Ergonomics) */}
       <nav
         aria-label="Mobil navigatsiya"
-        className="fixed bottom-0 left-0 right-0 z-50 border-t border-outline-variant bg-surface-lowest/95 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-8px_30px_rgba(18,19,22,0.08)] backdrop-blur-xl lg:hidden"
+        className="fixed bottom-0 left-0 right-0 z-50 border-t border-outline-variant bg-surface-lowest/98 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 shadow-[0_-8px_30px_rgba(18,19,22,0.08)] lg:hidden"
       >
         <div className="mx-auto grid max-w-md grid-cols-5 gap-1">
           {bottomTabs.map(({ path, label, icon: Icon, badge }) => {

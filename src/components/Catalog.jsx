@@ -117,7 +117,7 @@ const Catalog = ({
         </div>
 
         {/* Sticky Search & Mobile Horizontal Filter Chips */}
-        <div className="sticky top-16 z-30 -mx-4 mb-6 border-b border-outline-variant/60 bg-surface/92 px-4 py-3 backdrop-blur-xl md:static md:mx-0 md:border-none md:bg-transparent md:px-0 md:py-0 md:backdrop-blur-none">
+        <div className="sticky top-16 z-30 -mx-4 mb-6 border-b border-outline-variant/60 bg-surface/98 px-4 py-3 md:static md:mx-0 md:border-none md:bg-transparent md:px-0 md:py-0">
           <div className="relative flex items-center">
             <Search className="pointer-events-none absolute left-4 size-5 text-ink-muted" />
             <input

@@ -85,10 +85,10 @@ const ProductCard = ({ product, onAddToCart, onToggleFavourite, isFavourite }) =
           type="button"
           onClick={handleFavouriteClick}
           className={cn(
-            'absolute right-2.5 top-2.5 z-10 flex size-9 items-center justify-center rounded-full border backdrop-blur-md transition-colors duration-200 sm:size-10',
+            'absolute right-2.5 top-2.5 z-10 flex size-9 items-center justify-center rounded-full border shadow-sm transition-colors duration-200 sm:size-10',
             isFavourite
               ? 'border-primary bg-primary text-white shadow-sm'
-              : 'border-outline-variant/80 bg-surface-lowest/90 text-ink-muted hover:border-primary/40 hover:text-primary'
+              : 'border-outline-variant bg-surface-lowest/95 text-ink-muted hover:border-primary/40 hover:text-primary'
           )}
           aria-label={isFavourite ? t.product.inFavorites : t.product.addToFavorites}
         >
@@ -121,7 +121,7 @@ const ProductCard = ({ product, onAddToCart, onToggleFavourite, isFavourite }) =
                         prev === 0 ? visibleImages.length - 1 : prev - 1
                       );
                     }}
-                    className="absolute left-2 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-full bg-surface-lowest/90 text-ink opacity-0 shadow-tonal-sm backdrop-blur transition-opacity duration-200 hover:bg-primary hover:text-white group-hover:opacity-100"
+                    className="absolute left-2 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-full bg-surface-lowest/95 text-ink opacity-0 shadow-tonal-sm transition-opacity duration-200 hover:bg-primary hover:text-white group-hover:opacity-100"
                     aria-label="Oldingi rasm"
                   >
                     <ChevronLeft className="size-4" />
@@ -135,13 +135,13 @@ const ProductCard = ({ product, onAddToCart, onToggleFavourite, isFavourite }) =
                         prev === visibleImages.length - 1 ? 0 : prev + 1
                       );
                     }}
-                    className="absolute right-2 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-full bg-surface-lowest/90 text-ink opacity-0 shadow-tonal-sm backdrop-blur transition-opacity duration-200 hover:bg-primary hover:text-white group-hover:opacity-100"
+                    className="absolute right-2 top-1/2 flex size-8 -translate-y-1/2 items-center justify-center rounded-full bg-surface-lowest/95 text-ink opacity-0 shadow-tonal-sm transition-opacity duration-200 hover:bg-primary hover:text-white group-hover:opacity-100"
                     aria-label="Keyingi rasm"
                   >
                     <ChevronRight className="size-4" />
                   </button>
 
-                  <div className="absolute bottom-2 left-1/2 flex -translate-x-1/2 gap-1 rounded-full bg-obsidian/45 px-2 py-1 backdrop-blur-sm">
+                  <div className="absolute bottom-2 left-1/2 flex -translate-x-1/2 gap-1 rounded-full bg-obsidian/70 px-2 py-1">
                     {visibleImages.map((_, index) => (
                       <button
                         key={index}

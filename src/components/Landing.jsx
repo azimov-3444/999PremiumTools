@@ -1,6 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
-import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { useGSAP } from '@gsap/react';
 import {
   ArrowRight,
@@ -20,7 +19,7 @@ import SEO from './SEO';
 import ProductCard from './ProductCard';
 import { Badge, Button, ProductCardSkeleton } from './ui/Primitives';
 
-gsap.registerPlugin(useGSAP, ScrollTrigger);
+gsap.registerPlugin(useGSAP);
 
 const Landing = ({
   products = [],
@@ -70,57 +69,74 @@ const Landing = ({
     }
   }, [activeBanner, bannerItems.length]);
 
-  // Orchestrated GSAP entrance + restrained ScrollTrigger reveals (with reduced-motion support)
+  // Orchestrated GSAP hero entrance on mount (no scroll-event listeners that can jank scrolling)
   useGSAP(
     () => {
       const mm = gsap.matchMedia();
 
       mm.add('(prefers-reduced-motion: no-preference)', () => {
-        // Single orchestrated hero reveal on page load
         const heroTl = gsap.timeline({
-          defaults: { ease: 'power3.out', duration: 0.72 },
+          defaults: { ease: 'power3.out', duration: 0.65 },
         });
 
         heroTl
           .from('.hero-stagger', {
-            y: 24,
+            y: 20,
             opacity: 0,
-            stagger: 0.08,
+            stagger: 0.07,
             clearProps: 'transform,opacity',
           })
           .from(
             '.hero-metric',
             {
-              y: 18,
+              y: 16,
               opacity: 0,
-              stagger: 0.07,
-              duration: 0.55,
+              stagger: 0.06,
+              duration: 0.48,
               clearProps: 'transform,opacity',
             },
-            '-=0.35'
+            '-=0.3'
           );
-
-        // Restrained scroll reveals for major sections (GPU transform + opacity only)
-        gsap.utils.toArray('.reveal-section').forEach((section) => {
-          gsap.from(section, {
-            y: 28,
-            opacity: 0,
-            duration: 0.65,
-            ease: 'power2.out',
-            clearProps: 'transform,opacity',
-            scrollTrigger: {
-              trigger: section,
-              start: 'top 86%',
-              once: true,
-            },
-          });
-        });
       });
 
       return () => mm.revert();
     },
     { scope: pageRef }
   );
+
+  // Lightweight IntersectionObserver reveal for static lower sections (zero scroll-handler overhead)
+  useEffect(() => {
+    const root = pageRef.current;
+    if (!root || typeof IntersectionObserver === 'undefined') return undefined;
+    const sections = root.querySelectorAll('.reveal-section');
+    if (!sections.length) return undefined;
+
+    const prefersReduced =
+      window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced) return undefined;
+
+    sections.forEach((el) => {
+      el.style.transition = 'opacity 520ms cubic-bezier(0.2, 0, 0, 1), transform 520ms cubic-bezier(0.2, 0, 0, 1)';
+      el.style.opacity = '0';
+      el.style.transform = 'translateY(18px)';
+    });
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.style.opacity = '1';
+            entry.target.style.transform = 'translateY(0)';
+            observer.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.08, rootMargin: '0px 0px -40px 0px' }
+    );
+
+    sections.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, []);
 
   const heroStats = [
     {
@@ -173,7 +189,7 @@ const Landing = ({
   };
 
   return (
-    <main ref={pageRef} className="overflow-x-hidden bg-surface">
+    <main ref={pageRef} className="overflow-x-clip bg-surface">
       <SEO title={t.landing.heroTitle} description={t.landing.heroSubtitle} />
 
       {/* Editorial Atelier Hero */}
@@ -401,7 +417,7 @@ const Landing = ({
       <section className="reveal-section container mx-auto px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
         <div className="relative overflow-hidden rounded-3xl bg-obsidian px-6 py-12 text-white sm:px-12 sm:py-16">
           <div className="atelier-grid pointer-events-none absolute inset-0 opacity-60" />
-          <div className="pointer-events-none absolute -right-24 -top-24 size-72 rounded-full bg-primary/20 blur-3xl" />
+          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_90%_15%,rgba(200,30,43,0.22),transparent_42%)]" />
 
           <div className="relative z-10 flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
             <div className="max-w-2xl">
