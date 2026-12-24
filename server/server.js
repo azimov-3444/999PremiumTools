@@ -730,6 +730,18 @@ app.get('/api/chats/session/:token', async (req, res) => {
             .sort({ id: 1 })
             .lean();
 
+        // Always sync reactions for recent messages so updates on older bubbles appear live
+        const reactionDocs = await ChatMessage.find({
+            session_id: session.id,
+            'reactions.0': { $exists: true }
+        })
+            .select('id reactions -_id')
+            .lean();
+        const reactionsByMessage = {};
+        for (const doc of reactionDocs) {
+            reactionsByMessage[doc.id] = doc.reactions || [];
+        }
+
         res.set('Cache-Control', 'no-store');
         res.json({
             session: {
@@ -741,7 +753,8 @@ app.get('/api/chats/session/:token', async (req, res) => {
                 status: session.status,
                 unread_customer: session.unread_customer
             },
-            messages
+            messages,
+            reactionsByMessage
         });
     } catch (error) {
         res.status(500).json({ error: error.message });
@@ -876,6 +889,59 @@ app.post('/api/chats/:id/reply', async (req, res) => {
                 created_at: msg.created_at
             }
         });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// Toggle Telegram-style emoji reaction on a chat message (customer or admin)
+const ALLOWED_CHAT_REACTIONS = new Set(['❤️', '👍', '🔥', '👏', '😂', '😮', '🙏']);
+
+app.post('/api/chats/messages/:messageId/react', async (req, res) => {
+    try {
+        const messageId = Number(req.params.messageId);
+        const { emoji, sessionToken, role, actorName } = req.body || {};
+
+        if (!ALLOWED_CHAT_REACTIONS.has(emoji)) {
+            return res.status(400).json({ error: 'Noto\'g\'ri reaksiya belgisi.' });
+        }
+
+        const msg = await ChatMessage.findOne({ id: messageId });
+        if (!msg) return res.status(404).json({ error: 'Xabar topilmadi.' });
+
+        let actor = '';
+        let label = '';
+        if (role === 'admin') {
+            const cleanAdmin = String(actorName || 'Admin').trim().slice(0, 60) || 'Admin';
+            actor = `admin:${cleanAdmin.toLowerCase()}`;
+            label = cleanAdmin;
+        } else {
+            const session = await ChatSession.findOne({
+                id: msg.session_id,
+                session_token: String(sessionToken || '')
+            }).select('customer_name').lean();
+            if (!session) return res.status(403).json({ error: 'Ruxsat berilmadi.' });
+            actor = 'customer';
+            label = session.customer_name || 'Mijoz';
+        }
+
+        const current = Array.isArray(msg.reactions) ? [...msg.reactions] : [];
+        const existingIdx = current.findIndex((r) => r.actor === actor);
+
+        if (existingIdx >= 0 && current[existingIdx].emoji === emoji) {
+            // Same emoji clicked again -> toggle off (like Telegram)
+            current.splice(existingIdx, 1);
+        } else if (existingIdx >= 0) {
+            // Switch to new emoji
+            current[existingIdx] = { emoji, actor, label };
+        } else {
+            current.push({ emoji, actor, label });
+        }
+
+        msg.reactions = current;
+        await msg.save();
+
+        res.json({ messageId: msg.id, reactions: msg.reactions });
     } catch (error) {
         res.status(500).json({ error: error.message });
     }

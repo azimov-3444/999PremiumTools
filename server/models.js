@@ -128,6 +128,12 @@ const TelegramRefSchema = new mongoose.Schema({
     message_id: Number
 }, { _id: false });
 
+const ChatReactionSchema = new mongoose.Schema({
+    emoji: { type: String, required: true },
+    actor: { type: String, required: true }, // 'customer' | 'admin:<name>'
+    label: { type: String, default: '' }
+}, { _id: false });
+
 const ChatSessionSchema = new mongoose.Schema({
     id: { type: Number, required: true, unique: true },
     session_token: { type: String, required: true, unique: true, index: true },
@@ -152,6 +158,7 @@ const ChatMessageSchema = new mongoose.Schema({
     admin_source: { type: String, default: '' }, // 'web' | 'telegram'
     text: { type: String, default: '' },
     product: { type: ChatProductSnapshotSchema, default: null },
+    reactions: { type: [ChatReactionSchema], default: [] },
     telegram_refs: { type: [TelegramRefSchema], default: [] },
     created_at: { type: Date, default: Date.now }
 });

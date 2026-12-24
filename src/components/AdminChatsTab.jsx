@@ -8,11 +8,17 @@ import {
   RefreshCw,
   Search,
   Send,
+  SmilePlus,
   User,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import * as api from '../api/supabaseApi';
 import { cn } from '../utils/cn';
+import {
+  applyOptimisticReaction,
+  ReactionBadges,
+  ReactionPickerBar,
+} from './ui/ChatReactions';
 
 const ADMIN_QUICK_REPLIES = [
   'Assalomu alaykum! Hozir aniqlashtirib yozaman.',
@@ -46,11 +52,13 @@ const AdminChatsTab = ({ currentUser, onUnreadChange }) => {
   const [loadingList, setLoadingList] = useState(true);
   const [loadingThread, setLoadingThread] = useState(false);
   const [sending, setSending] = useState(false);
+  const [activeReactionMsgId, setActiveReactionMsgId] = useState(null);
 
   const adminName =
     [currentUser?.firstName, currentUser?.lastName].filter(Boolean).join(' ') ||
     currentUser?.email ||
     'Admin';
+  const adminActor = `admin:${adminName.trim().toLowerCase()}`;
 
   const loadSessions = useCallback(async () => {
     try {
@@ -130,6 +138,38 @@ const AdminChatsTab = ({ currentUser, onUnreadChange }) => {
       toast.error(error?.response?.data?.error || 'Javob yuborishda xatolik.');
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleToggleReaction = async (messageId, emoji) => {
+    setActiveReactionMsgId(null);
+    setMessages((prev) =>
+      prev.map((m) =>
+        m.id === messageId
+          ? {
+              ...m,
+              reactions: applyOptimisticReaction(m.reactions, {
+                emoji,
+                actor: adminActor,
+                label: adminName,
+              }),
+            }
+          : m
+      )
+    );
+    try {
+      const res = await api.toggleChatMessageReaction(messageId, {
+        emoji,
+        role: 'admin',
+        actorName: adminName,
+      });
+      if (Array.isArray(res?.reactions)) {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === messageId ? { ...m, reactions: res.reactions } : m))
+        );
+      }
+    } catch {
+      loadThread(selectedId, { silent: true });
     }
   };
 
@@ -322,58 +362,104 @@ const AdminChatsTab = ({ currentUser, onUnreadChange }) => {
             </div>
 
             {/* Messages */}
-            <div className="scrollbar-soft flex flex-1 flex-col gap-3 overflow-y-auto p-4">
+            <div
+              onClick={() => setActiveReactionMsgId(null)}
+              className="scrollbar-soft flex flex-1 flex-col gap-3 overflow-y-auto p-4"
+            >
               {loadingThread ? (
                 <div className="py-12 text-center text-xs text-ink-muted">Yuklanmoqda...</div>
               ) : (
                 messages.map((msg) => {
                   const isAdmin = msg.sender === 'admin';
+                  const myEmoji = (msg.reactions || []).find((r) => r.actor === adminActor)?.emoji || '';
+                  const pickerVisible = activeReactionMsgId === msg.id;
+
                   return (
                     <div
                       key={msg.id}
-                      className={cn('flex flex-col gap-1', isAdmin ? 'items-end' : 'items-start')}
+                      className={cn('group relative flex flex-col gap-1', isAdmin ? 'items-end' : 'items-start')}
                     >
                       <span className="px-1 text-[10px] font-bold text-ink-muted">
                         {isAdmin
                           ? `${msg.admin_name || 'Admin'} · ${msg.admin_source === 'telegram' ? 'Telegram' : 'Web Panel'}`
                           : activeSession.customer_name}
                       </span>
+
+                      {pickerVisible && (
+                        <div className={cn('mb-1', isAdmin ? 'self-end' : 'self-start')}>
+                          <ReactionPickerBar
+                            align={isAdmin ? 'right' : 'left'}
+                            currentEmoji={myEmoji}
+                            onSelect={(emoji) => handleToggleReaction(msg.id, emoji)}
+                          />
+                        </div>
+                      )}
+
                       <div
                         className={cn(
-                          'max-w-[78%] rounded-2xl px-4 py-2.5 text-sm shadow-tonal-sm',
-                          isAdmin
-                            ? 'rounded-br-md bg-obsidian text-white'
-                            : 'rounded-bl-md border border-outline-variant bg-white text-ink'
+                          'flex max-w-full items-end gap-1.5',
+                          isAdmin ? 'flex-row-reverse' : 'flex-row'
                         )}
                       >
-                        {msg.product?.name && (
-                          <div
-                            className={cn(
-                              'mb-2 flex items-center gap-2.5 rounded-xl p-2',
-                              isAdmin ? 'bg-white/10' : 'bg-surface-low'
-                            )}
-                          >
-                            <div className="flex size-10 flex-shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white">
-                              {msg.product.image ? (
-                                <img
-                                  src={msg.product.image}
-                                  alt={msg.product.name}
-                                  className="h-full w-full object-contain p-0.5"
-                                />
-                              ) : (
-                                <Package className="size-4 text-ink-muted" />
+                        <div
+                          onDoubleClick={() => handleToggleReaction(msg.id, '❤️')}
+                          title="Ikki marta bosib ❤️ qo'yish"
+                          className={cn(
+                            'max-w-[78%] cursor-pointer rounded-2xl px-4 py-2.5 text-sm shadow-tonal-sm',
+                            isAdmin
+                              ? 'rounded-br-md bg-obsidian text-white'
+                              : 'rounded-bl-md border border-outline-variant bg-white text-ink'
+                          )}
+                        >
+                          {msg.product?.name && (
+                            <div
+                              className={cn(
+                                'mb-2 flex items-center gap-2.5 rounded-xl p-2',
+                                isAdmin ? 'bg-white/10' : 'bg-surface-low'
                               )}
+                            >
+                              <div className="flex size-10 flex-shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white">
+                                {msg.product.image ? (
+                                  <img
+                                    src={msg.product.image}
+                                    alt={msg.product.name}
+                                    className="h-full w-full object-contain p-0.5"
+                                  />
+                                ) : (
+                                  <Package className="size-4 text-ink-muted" />
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <p className="text-xs font-bold">{msg.product.name}</p>
+                                {msg.product.brand && (
+                                  <p className="text-[10px] opacity-70">{msg.product.brand}</p>
+                                )}
+                              </div>
                             </div>
-                            <div className="min-w-0">
-                              <p className="text-xs font-bold">{msg.product.name}</p>
-                              {msg.product.brand && (
-                                <p className="text-[10px] opacity-70">{msg.product.brand}</p>
-                              )}
-                            </div>
-                          </div>
-                        )}
-                        <p className="whitespace-pre-wrap break-words">{msg.text}</p>
+                          )}
+                          <p className="whitespace-pre-wrap break-words">{msg.text}</p>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setActiveReactionMsgId((cur) => (cur === msg.id ? null : msg.id));
+                          }}
+                          aria-label="Reaksiya qo'yish"
+                          className="mb-0.5 flex size-7 flex-shrink-0 items-center justify-center rounded-full border border-outline-variant bg-white text-ink-muted opacity-75 transition hover:border-gold hover:text-ink hover:opacity-100 lg:opacity-0 lg:group-hover:opacity-100"
+                        >
+                          <SmilePlus className="size-3.5" />
+                        </button>
                       </div>
+
+                      <ReactionBadges
+                        reactions={msg.reactions}
+                        myActor={adminActor}
+                        align={isAdmin ? 'right' : 'left'}
+                        onToggle={(emoji) => handleToggleReaction(msg.id, emoji)}
+                      />
+
                       <span className="px-1 font-mono text-[10px] text-ink-muted">
                         {formatDateTime(msg.created_at)}
                       </span>

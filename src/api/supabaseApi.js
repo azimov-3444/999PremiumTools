@@ -625,3 +625,8 @@ export const getAdminChatsUnread = async () => {
     const res = await api.get('/chats/unread-count');
     return res.data;
 };
+
+export const toggleChatMessageReaction = async (messageId, payload) => {
+    const res = await api.post(`/chats/messages/${messageId}/react`, payload);
+    return res.data;
+};
