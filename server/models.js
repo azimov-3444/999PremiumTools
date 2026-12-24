@@ -106,6 +106,15 @@ const TelegramAdminSchema = new mongoose.Schema({
     created_at: { type: Date, default: Date.now }
 });
 
+// Dedicated binary media store so product listings stay lightweight & images are CDN-cached
+const MediaAssetSchema = new mongoose.Schema({
+    key: { type: String, required: true, unique: true },
+    content_type: { type: String, default: 'image/webp' },
+    data: { type: Buffer, required: true },
+    size: { type: Number },
+    updated_at: { type: Date, default: Date.now }
+});
+
 // Auto-increment logic for ID fields since we migrated from relational DB where IDs were sequential ints
 // For new inserts, we will manually assign the next ID in controllers, or use a pre-save hook.
 // To keep it simple, we'll assign the highest id + 1 in controllers when inserting new documents.
@@ -118,3 +127,4 @@ export const CarouselItem = mongoose.model('carousel_items', CarouselItemSchema)
 export const VisitStat = mongoose.model('visit_stats', VisitStatSchema);
 export const Order = mongoose.model('orders', OrderSchema);
 export const TelegramAdmin = mongoose.model('telegram_admins', TelegramAdminSchema);
+export const MediaAsset = mongoose.model('media_assets', MediaAssetSchema);

@@ -3,7 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import { connectDB } from './db.js';
-import { User, Category, Product, Review, CarouselItem, VisitStat, Order, TelegramAdmin } from './models.js';
+import { User, Category, Product, Review, CarouselItem, VisitStat, Order, TelegramAdmin, MediaAsset } from './models.js';
 import { createTelegramBot, getTelegramConfig } from './telegramBot.js';
 import { v4 as uuidv4 } from 'uuid'; // we need to install uuid
 
@@ -203,6 +203,30 @@ app.get('/api/products', async (req, res) => {
         res.json(products);
     } catch (error) {
         res.status(500).json({ error: error.message });
+    }
+});
+
+// Dedicated CDN-cached binary media endpoint (serves minimalist white-BG WebP studio images)
+app.get('/api/media/:key', async (req, res) => {
+    try {
+        const key = String(req.params.key || '').replace(/[^a-zA-Z0-9._-]/g, '');
+        if (!key) return res.status(400).send('Invalid key');
+
+        const asset = await MediaAsset.findOne({ key }).select('content_type data').lean();
+        if (!asset || !asset.data) return res.status(404).send('Not found');
+
+        const buf = globalThis.Buffer.isBuffer(asset.data)
+            ? asset.data
+            : globalThis.Buffer.from(
+                typeof asset.data.value === 'function'
+                    ? asset.data.value(true)
+                    : (asset.data.buffer ?? asset.data)
+            );
+        res.set('Content-Type', asset.content_type || 'image/webp');
+        res.set('Cache-Control', 'public, max-age=604800, s-maxage=2592000, immutable');
+        return res.send(buf);
+    } catch (error) {
+        return res.status(500).json({ error: error.message });
     }
 });
 
