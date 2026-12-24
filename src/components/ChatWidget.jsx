@@ -50,6 +50,7 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerQuery, setPickerQuery] = useState('');
+  const [pickerVisibleCount, setPickerVisibleCount] = useState(40);
   const [sessionToken, setSessionToken] = useState(() => localStorage.getItem(CHAT_TOKEN_KEY) || '');
   const [session, setSession] = useState(null);
   const [messages, setMessages] = useState([]);
@@ -175,17 +176,32 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
     }
   }, [isOpen, sessionToken, unreadCount]);
 
-  // Filtered product picker list
-  const pickerResults = useMemo(() => {
+  // All matching products across the full catalog (1,529+ items)
+  const pickerMatches = useMemo(() => {
     const q = pickerQuery.trim().toLowerCase();
-    if (!q) return products.slice(0, 12);
-    return products
-      .filter((p) => {
-        const name = `${p.nameUz || ''} ${p.nameRu || ''} ${p.nameEn || ''} ${p.name || ''} ${p.brand || ''}`.toLowerCase();
-        return name.includes(q);
-      })
-      .slice(0, 18);
+    if (!q) return products;
+    return products.filter((p) => {
+      const name = `${p.nameUz || ''} ${p.nameRu || ''} ${p.nameEn || ''} ${p.name || ''} ${p.brand || ''} ${p.id || ''}`.toLowerCase();
+      return name.includes(q);
+    });
   }, [products, pickerQuery]);
+
+  const pickerResults = useMemo(
+    () => pickerMatches.slice(0, pickerVisibleCount),
+    [pickerMatches, pickerVisibleCount]
+  );
+
+  // Reset visible slice when search changes or picker opens
+  useEffect(() => {
+    setPickerVisibleCount(40);
+  }, [pickerQuery, pickerOpen]);
+
+  const handlePickerScroll = (e) => {
+    const el = e.currentTarget;
+    if (pickerVisibleCount < pickerMatches.length && el.scrollHeight - el.scrollTop - el.clientHeight < 220) {
+      setPickerVisibleCount((prev) => Math.min(prev + 40, pickerMatches.length));
+    }
+  };
 
   const performSend = async ({ text, product = attachedProduct, customProfile = profile }) => {
     const cleanText = String(text || '').trim();
@@ -369,7 +385,9 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
                 <div className="flex items-center justify-between gap-2 pb-2">
                   <span className="flex items-center gap-1.5 text-xs font-bold text-ink">
                     <Package className="size-4 text-gold" />
-                    Uskuna tanlab savol bering
+                    <span>
+                      Uskuna tanlash ({pickerMatches.length} / {products.length})
+                    </span>
                   </span>
                   <button
                     type="button"
@@ -392,7 +410,10 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
                 </div>
               </div>
 
-              <div className="scrollbar-soft flex-1 overflow-y-auto p-3">
+              <div
+                onScroll={handlePickerScroll}
+                className="scrollbar-soft flex-1 overflow-y-auto p-3"
+              >
                 {pickerResults.length > 0 ? (
                   <div className="flex flex-col gap-2">
                     {pickerResults.map((prod) => {
@@ -414,6 +435,8 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
                               <img
                                 src={snap.image}
                                 alt={snap.name}
+                                loading="lazy"
+                                decoding="async"
                                 className="h-full w-full object-contain p-1"
                               />
                             ) : (
@@ -436,6 +459,18 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
                         </button>
                       );
                     })}
+
+                    {pickerVisibleCount < pickerMatches.length && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPickerVisibleCount((prev) => Math.min(prev + 60, pickerMatches.length))
+                        }
+                        className="mt-1 h-10 w-full rounded-xl border border-outline-variant bg-surface-lowest text-xs font-bold text-ink transition hover:border-gold hover:text-[#7C5A18]"
+                      >
+                        Yana ko‘rsatish ({pickerMatches.length - pickerVisibleCount} ta qoldi)
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <div className="py-12 text-center text-sm text-ink-muted">
