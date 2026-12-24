@@ -113,10 +113,26 @@ app.put('/api/users/password', async (req, res) => {
     }
 });
 
+// Helper to decode a data:image/... URI into binary buffer + mime type
+const parseDataUrl = (dataUrl) => {
+    if (typeof dataUrl !== 'string' || !dataUrl.startsWith('data:image/')) return null;
+    const match = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+    if (!match) return null;
+    return {
+        mimeType: match[1],
+        buffer: globalThis.Buffer.from(match[2], 'base64')
+    };
+};
+
+const setPublicCache = (res, sMaxAge = 300, swr = 600) => {
+    res.set('Cache-Control', `public, max-age=60, s-maxage=${sMaxAge}, stale-while-revalidate=${swr}`);
+};
+
 // ==================== CATEGORY ROUTES ====================
 app.get('/api/categories', async (req, res) => {
     try {
-        const categories = await Category.find().sort({ id: 1 });
+        const categories = await Category.find().sort({ id: 1 }).lean();
+        setPublicCache(res, 600, 1200);
         res.json(categories);
     } catch (error) {
         res.status(500).json({ error: error.message });
@@ -155,8 +171,71 @@ app.delete('/api/categories/:id', async (req, res) => {
 // ==================== PRODUCT ROUTES ====================
 app.get('/api/products', async (req, res) => {
     try {
-        const products = await Product.find().sort({ id: 1 });
+        const isLite = req.query.lite === '1' || req.query.lite === 'true';
+        const products = await Product.find()
+            .select(isLite ? '-__v -in_stoc -_id' : '-__v')
+            .sort({ id: 1 })
+            .lean();
+
+        if (isLite) {
+            const optimized = products.map((product) => {
+                const copy = { ...product };
+                if (typeof copy.image === 'string' && copy.image.startsWith('data:image/')) {
+                    copy.image = `/api/products/${copy.id}/image`;
+                }
+                if (Array.isArray(copy.images)) {
+                    copy.images = copy.images.map((img, index) => {
+                        const url = typeof img === 'string' ? img : img?.url;
+                        if (typeof url === 'string' && url.startsWith('data:image/')) {
+                            const nextUrl = `/api/products/${copy.id}/image?idx=${index}`;
+                            return typeof img === 'string' ? nextUrl : { ...img, url: nextUrl };
+                        }
+                        return img;
+                    });
+                }
+                return copy;
+            });
+            setPublicCache(res, 300, 600);
+            return res.json(optimized);
+        }
+
+        setPublicCache(res, 120, 300);
         res.json(products);
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// Serves base64 images stored inside MongoDB as cached binary image responses
+app.get('/api/products/:id/image', async (req, res) => {
+    try {
+        const product = await Product.findOne({ id: Number(req.params.id) })
+            .select('image images')
+            .lean();
+        if (!product) return res.status(404).send('Not found');
+
+        const idx = Number(req.query.idx);
+        let rawUrl = '';
+        if (!Number.isNaN(idx) && Array.isArray(product.images) && product.images[idx]) {
+            const item = product.images[idx];
+            rawUrl = typeof item === 'string' ? item : item?.url || '';
+        } else if (typeof product.image === 'string' && product.image.startsWith('data:image/')) {
+            rawUrl = product.image;
+        } else if (Array.isArray(product.images) && product.images[0]) {
+            const item = product.images[0];
+            rawUrl = typeof item === 'string' ? item : item?.url || '';
+        }
+
+        const parsed = parseDataUrl(rawUrl);
+        if (parsed) {
+            res.set('Content-Type', parsed.mimeType);
+            res.set('Cache-Control', 'public, max-age=86400, s-maxage=604800, immutable');
+            return res.send(parsed.buffer);
+        }
+        if (rawUrl && rawUrl.startsWith('http')) {
+            return res.redirect(302, rawUrl);
+        }
+        return res.status(404).send('Image not found');
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
@@ -194,8 +273,41 @@ app.delete('/api/products/:id', async (req, res) => {
 // ==================== CAROUSEL ROUTES ====================
 app.get('/api/carousel', async (req, res) => {
     try {
-        const items = await CarouselItem.find().sort({ id: 1 });
+        const isLite = req.query.lite === '1' || req.query.lite === 'true';
+        const items = await CarouselItem.find().sort({ id: 1 }).lean();
+        if (isLite) {
+            const optimized = items.map((item) => {
+                if (typeof item.image === 'string' && item.image.startsWith('data:image/')) {
+                    return { ...item, image: `/api/carousel/${item.id}/image` };
+                }
+                return item;
+            });
+            setPublicCache(res, 600, 1200);
+            return res.json(optimized);
+        }
+        setPublicCache(res, 300, 600);
         res.json(items);
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+app.get('/api/carousel/:id/image', async (req, res) => {
+    try {
+        const item = await CarouselItem.findOne({ id: Number(req.params.id) })
+            .select('image')
+            .lean();
+        if (!item) return res.status(404).send('Not found');
+        const parsed = parseDataUrl(item.image);
+        if (parsed) {
+            res.set('Content-Type', parsed.mimeType);
+            res.set('Cache-Control', 'public, max-age=86400, s-maxage=604800, immutable');
+            return res.send(parsed.buffer);
+        }
+        if (item.image && item.image.startsWith('http')) {
+            return res.redirect(302, item.image);
+        }
+        return res.status(404).send('Image not found');
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
@@ -292,6 +404,7 @@ app.get('/api/reviews/summary', async (req, res) => {
             }
         ]);
 
+        setPublicCache(res, 300, 600);
         res.json(summaries);
     } catch (error) {
         res.status(500).json({ error: error.message });

@@ -2,171 +2,153 @@
 @tailwind components;
 @tailwind utilities;
 
-* {
-  margin: 0;
-  padding: 0;
-  box-sizing: border-box;
+/*
+ * 999 Premium Tools Design System
+ * Synthesized from:
+ * - Material Design 3 tonal surface & shape tokens
+ * - shadcn/ui semantic color & composition tokens
+ * - Mobile-first 8pt grid & 60/30/10 hierarchy
+ * - Atelier jeweler precision aesthetic (Warm Alabaster, Deep Obsidian, Hallmark Crimson, 999 Brushed Gold)
+ */
+
+:root {
+  /* MD3 + Semantic Tokens (RGB channels for Tailwind opacity modifiers) */
+  --color-primary: 200 30 43;             /* #C81E2B Hallmark Crimson */
+  --color-on-primary: 255 255 255;        /* #FFFFFF */
+  --color-primary-container: 253 232 234; /* #FDE8EA Soft Crimson Tonal */
+  --color-on-primary-container: 127 18 28;/* #7F121C Deep Crimson Ink */
+
+  --color-gold: 181 138 58;               /* #B58A3A 999 Fine Gold Accent */
+  --color-gold-soft: 247 241 227;         /* #F7F1E3 Warm Gold Tonal */
+
+  --color-surface: 248 247 244;           /* #F8F7F4 Warm Alabaster Canvas */
+  --color-surface-lowest: 255 255 255;    /* #FFFFFF Crisp Product Studio */
+  --color-surface-low: 243 241 236;       /* #F3F1EC Elevated Tonal Low */
+  --color-surface-container: 236 233 226; /* #ECE9E2 Tonal Container */
+  --color-surface-high: 227 223 214;      /* #E3DFD6 Tonal High */
+
+  --color-on-surface: 20 21 24;           /* #141518 Deep Ink */
+  --color-on-surface-variant: 94 98 108;  /* #5E626C Secondary Ink */
+
+  --color-outline: 198 194 185;           /* #C6C2B9 Control Border */
+  --color-outline-variant: 226 223 216;   /* #E2DFD8 Subtle Divider */
+
+  /* MD3 Motion Tokens */
+  --md-motion-emphasized: cubic-bezier(0.2, 0, 0, 1);
+  --md-motion-decelerate: cubic-bezier(0.05, 0.7, 0.1, 1);
 }
 
-body {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', 'Oxygen',
-    'Ubuntu', 'Cantarell', 'Fira Sans', 'Droid Sans', 'Helvetica Neue',
-    sans-serif;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  background:
-    linear-gradient(180deg, #f8fafc 0%, #eef2f7 48%, #f8fafc 100%);
-  color: #111827;
+@layer base {
+  * {
+    box-sizing: border-box;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
+    font-family: 'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    background-color: rgb(var(--color-surface));
+    color: rgb(var(--color-on-surface));
+  }
+
+  body {
+    margin: 0;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+    overflow-x: hidden;
+    background-color: rgb(var(--color-surface));
+    color: rgb(var(--color-on-surface));
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+
+  :focus-visible {
+    outline: 2px solid rgb(var(--color-primary));
+    outline-offset: 2px;
+  }
+
+  ::selection {
+    background: rgba(200, 30, 43, 0.16);
+    color: rgb(var(--color-on-surface));
+  }
+
+  img {
+    -webkit-user-drag: none;
+  }
 }
 
-html {
-  scroll-behavior: smooth;
-  -webkit-tap-highlight-color: transparent;
-}
-
-body {
-  padding-top: env(safe-area-inset-top);
-  padding-bottom: env(safe-area-inset-bottom);
-  overflow-x: hidden;
-}
-
-/* Safe area padding utilities for mobile notch & navigation bar */
-.safe-pt {
-  padding-top: max(1rem, env(safe-area-inset-top));
-}
-.safe-pb {
-  padding-bottom: max(1rem, env(safe-area-inset-bottom));
-}
-
-::selection {
-  background: rgba(220, 38, 38, 0.18);
-  color: #111827;
-}
-
-img {
-  -webkit-user-drag: none;
-}
 @layer utilities {
-  @keyframes shake {
-    0%, 100% { transform: translateX(0); }
-    25% { transform: translateX(-8px); }
-    75% { transform: translateX(8px); }
-  }
-  .animate-shake {
-    animation: shake 0.2s ease-in-out 0s 2;
+  .safe-pt {
+    padding-top: max(1rem, env(safe-area-inset-top));
   }
 
-  @keyframes fade-up {
-    from {
-      opacity: 0;
-      transform: translateY(22px);
-    }
-    to {
-      opacity: 1;
-      transform: translateY(0);
-    }
-  }
-
-  @keyframes soft-scale {
-    0%, 100% {
-      transform: scale(1);
-    }
-    50% {
-      transform: scale(1.035);
-    }
-  }
-
-  @keyframes sheen {
-    from {
-      transform: translateX(-120%) skewX(-18deg);
-    }
-    to {
-      transform: translateX(220%) skewX(-18deg);
-    }
-  }
-
-  @keyframes border-glow {
-    0%, 100% {
-      border-color: rgba(220, 38, 38, 0.16);
-      box-shadow: 0 22px 70px rgba(15, 23, 42, 0.10);
-    }
-    50% {
-      border-color: rgba(220, 38, 38, 0.42);
-      box-shadow: 0 28px 90px rgba(220, 38, 38, 0.16);
-    }
-  }
-
-  .animate-fade-up {
-    animation: fade-up 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
-  }
-
-  .animate-soft-scale {
-    animation: soft-scale 8s ease-in-out infinite;
-  }
-
-  .animate-border-glow {
-    animation: border-glow 4.5s ease-in-out infinite;
-  }
-
-  .premium-surface {
-    background:
-      linear-gradient(135deg, rgba(255, 255, 255, 0.94), rgba(255, 255, 255, 0.76));
-    border: 1px solid rgba(148, 163, 184, 0.22);
-    box-shadow: 0 24px 80px rgba(15, 23, 42, 0.10);
-    backdrop-filter: blur(18px);
-  }
-
-  .premium-button {
-    position: relative;
-    isolation: isolate;
-    overflow: hidden;
-    box-shadow: 0 18px 38px rgba(220, 38, 38, 0.26);
-  }
-
-  .premium-button::after {
-    content: "";
-    position: absolute;
-    inset: -30% auto -30% -45%;
-    width: 42%;
-    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.42), transparent);
-    animation: sheen 3.8s ease-in-out infinite;
-    z-index: -1;
-  }
-
-  .premium-card {
-    position: relative;
-    overflow: hidden;
-    transition:
-      transform 280ms cubic-bezier(0.22, 1, 0.36, 1),
-      box-shadow 280ms ease,
-      border-color 280ms ease;
-  }
-
-  .premium-card::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(135deg, rgba(220, 38, 38, 0.08), transparent 36%, rgba(15, 23, 42, 0.04));
-    opacity: 0;
-    transition: opacity 280ms ease;
-    pointer-events: none;
-  }
-
-  .premium-card:hover {
-    transform: translateY(-6px);
-    box-shadow: 0 24px 70px rgba(15, 23, 42, 0.14);
-  }
-
-  .premium-card:hover::before {
-    opacity: 1;
+  .safe-pb {
+    padding-bottom: max(1rem, env(safe-area-inset-bottom));
   }
 
   .text-balance {
     text-wrap: balance;
   }
 
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Tonal surface utility (MD3 Elevation via tone + crisp hairline border) */
+  .tonal-card {
+    background-color: rgb(var(--color-surface-lowest));
+    border: 1px solid rgb(var(--color-outline-variant));
+    box-shadow: 0 1px 2px rgba(18, 19, 22, 0.04);
+    transition:
+      transform 260ms var(--md-motion-emphasized),
+      border-color 220ms ease,
+      box-shadow 260ms var(--md-motion-emphasized);
+  }
+
+  .tonal-card:hover {
+    border-color: rgb(var(--color-outline));
+    box-shadow: 0 10px 28px rgba(18, 19, 22, 0.07);
+  }
+
+  /* Subtle precision hairlines for dark atelier panels */
+  .atelier-grid {
+    background-image:
+      linear-gradient(rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+    background-size: 64px 64px;
+  }
+
   .scrollbar-soft {
     scrollbar-width: thin;
-    scrollbar-color: rgba(220, 38, 38, 0.45) rgba(241, 245, 249, 0.9);
+    scrollbar-color: rgba(200, 30, 43, 0.35) transparent;
+  }
+
+  .no-scrollbar {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .no-scrollbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  @keyframes shake {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-6px); }
+    75% { transform: translateX(6px); }
+  }
+  .animate-shake {
+    animation: shake 0.2s ease-in-out 0s 2;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

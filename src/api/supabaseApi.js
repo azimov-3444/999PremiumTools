@@ -1,30 +1,72 @@
 import axios from 'axios';
-import { supabase } from '../supabase';
 
 const API_URL = import.meta.env.VITE_API_URL || 'https://999-premium-tools.vercel.app/api';
 const FALLBACK_API_URL = import.meta.env.VITE_FALLBACK_API_URL || 'https://999-premium-tools.vercel.app/api';
 const ORDER_API_URL = import.meta.env.VITE_ORDER_API_URL || API_URL;
 
+const API_ORIGIN = (() => {
+    try {
+        return new URL(API_URL).origin;
+    } catch {
+        return '';
+    }
+})();
+
 const api = axios.create({
     baseURL: API_URL,
+    timeout: 25000,
 });
 
 const fallbackApi = axios.create({
     baseURL: FALLBACK_API_URL,
+    timeout: 25000,
 });
 
 const orderApi = axios.create({
     baseURL: ORDER_API_URL,
+    timeout: 25000,
 });
 
+// Deduplicate simultaneous identical GET requests (e.g. React StrictMode double effects)
+const inflightGets = new Map();
+
 const getPublic = async (endpoint) => {
-    try {
-        return await api.get(endpoint);
-    } catch (error) {
-        if (API_URL === FALLBACK_API_URL) throw error;
-        console.warn(`Primary API failed for ${endpoint}, using fallback API:`, error.message);
-        return fallbackApi.get(endpoint);
+    if (inflightGets.has(endpoint)) {
+        return inflightGets.get(endpoint);
     }
+
+    const request = (async () => {
+        try {
+            return await api.get(endpoint);
+        } catch (error) {
+            if (API_URL === FALLBACK_API_URL) throw error;
+            console.warn(`Primary API failed for ${endpoint}, using fallback API:`, error.message);
+            return fallbackApi.get(endpoint);
+        } finally {
+            inflightGets.delete(endpoint);
+        }
+    })();
+
+    inflightGets.set(endpoint, request);
+    return request;
+};
+
+// Resolve relative /api/... image URLs returned by optimized backend endpoints
+const resolveMediaUrl = (url) => {
+    if (typeof url !== 'string') return url;
+    if (url.startsWith('/api/') && API_ORIGIN) {
+        return `${API_ORIGIN}${url}`;
+    }
+    return url;
+};
+
+// Lazy-load Supabase client ONLY when an admin actually uploads an image
+let supabaseClientPromise = null;
+const getSupabaseClient = async () => {
+    if (!supabaseClientPromise) {
+        supabaseClientPromise = import('../supabase').then((mod) => mod.supabase);
+    }
+    return supabaseClientPromise;
 };
 
 // Helper to compress image file to small Data URL if Supabase storage fails or is unavailable
@@ -85,6 +127,7 @@ export const uploadImage = async (file, bucket = 'products') => {
     const filePath = `${fileName}`;
 
     let lastError = null;
+    const supabase = await getSupabaseClient();
 
     // Try Supabase storage upload with up to 2 attempts
     for (let attempt = 1; attempt <= 2; attempt++) {
@@ -119,8 +162,22 @@ export const uploadImage = async (file, bucket = 'products') => {
     throw lastError || new Error("Rasm yuklashda kutilmagan xatolik yuz berdi");
 };
 
-// Converters (same as before but some might not be needed if DB returns them correctly)
-// We will still keep them to ensure camelCase mapping works seamlessly.
+// Converters
+const normalizeImagesArray = (product) => {
+    if (Array.isArray(product.images) && product.images.length > 0) {
+        return product.images.map((img) => {
+            if (typeof img === 'string') {
+                return { url: resolveMediaUrl(img), is_primary: true };
+            }
+            return { ...img, url: resolveMediaUrl(img?.url) };
+        });
+    }
+    if (product.image) {
+        return [{ url: resolveMediaUrl(product.image), is_primary: true }];
+    }
+    return [];
+};
+
 const convertProductToCamelCase = (product) => {
     if (!product) return null;
     return {
@@ -130,7 +187,8 @@ const convertProductToCamelCase = (product) => {
         stock: product.stock,
         inStock: (product.stock !== undefined && product.stock !== null) ? (product.stock > 0) : true,
         price: product.price,
-        images: product.images || (product.image ? [{ url: product.image, is_primary: true }] : []),
+        image: resolveMediaUrl(product.image),
+        images: normalizeImagesArray(product),
         discount: product.discount || 0,
         bestSeller: product.best_seller || product.bestSeller || false,
         unit: product.unit || 'piece',
@@ -152,6 +210,7 @@ const convertCategoryToCamelCase = (category) => ({
 
 const convertCarouselItemToCamelCase = (item) => ({
     ...item,
+    image: resolveMediaUrl(item.image),
     buttonText: item.button_text,
     titleUz: item.title_uz || item.title,
     titleRu: item.title_ru || item.title,
@@ -247,8 +306,10 @@ export const deleteCategory = async (categoryId) => {
 
 // ==================== PRODUCT API ====================
 
+// Uses ?lite=1 so the upgraded backend strips duplicate base64 blobs & serves cached image URLs
+// (older deployments simply ignore ?lite=1 and return the standard list seamlessly).
 export const getAllProducts = async () => {
-    const res = await getPublic('/products');
+    const res = await getPublic('/products?lite=1');
     return res.data.map(convertProductToCamelCase);
 };
 
@@ -312,7 +373,7 @@ export const updateProduct = async (productId, productData) => {
 // ==================== CAROUSEL API ====================
 
 export const getAllCarouselItems = async () => {
-    const res = await getPublic('/carousel');
+    const res = await getPublic('/carousel?lite=1');
     return res.data.map(convertCarouselItemToCamelCase);
 };
 

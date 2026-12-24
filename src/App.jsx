@@ -4,17 +4,19 @@ import { App as CapApp } from '@capacitor/app';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import * as api from './api/supabaseApi';
 import { hashPassword } from './utils/passwordUtils';
+import { readCache, writeCache } from './utils/dataCache';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
 import Landing from './components/Landing';
-import Catalog from './components/Catalog';
-import Favourites from './components/Favourites';
-import Cart from './components/Cart';
-import Login from './components/Login';
-import About from './components/About';
-import Contact from './components/Contact';
 import { toast } from 'react-toastify';
 
+// Route-level code splitting so initial JS only ships the shell + Landing page
+const Catalog = lazy(() => import('./components/Catalog'));
+const Favourites = lazy(() => import('./components/Favourites'));
+const Cart = lazy(() => import('./components/Cart'));
+const Login = lazy(() => import('./components/Login'));
+const About = lazy(() => import('./components/About'));
+const Contact = lazy(() => import('./components/Contact'));
 const AdminPanel = lazy(() => import('./components/AdminPanel'));
 
 const buildReviewSummaries = (reviewList) => {
@@ -42,9 +44,10 @@ function AppContent() {
   // State
   const [currentUser, setCurrentUser] = useState(null);
   const [users, setUsers] = useState([]);
-  const [categories, setCategories] = useState([]);
-  const [products, setProducts] = useState([]);
-  const [carouselItems, setCarouselItems] = useState([]);
+  // Hydrate immediately from stale-while-revalidate cache for instant repeat visits
+  const [categories, setCategories] = useState(() => readCache('categories') || []);
+  const [products, setProducts] = useState(() => readCache('products') || []);
+  const [carouselItems, setCarouselItems] = useState(() => readCache('carousel') || []);
   const [favourites, setFavourites] = useState([]);
   const [cart, setCart] = useState([]);
   const [visitStats, setVisitStats] = useState({
@@ -53,8 +56,9 @@ function AppContent() {
     pageViews: []
   });
   const [reviews, setReviews] = useState([]);
-  const [reviewSummaries, setReviewSummaries] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [reviewSummaries, setReviewSummaries] = useState(() => readCache('reviewSummaries') || []);
+  const [categoriesLoading, setCategoriesLoading] = useState(() => !(readCache('categories')?.length));
+  const [productsLoading, setProductsLoading] = useState(() => !(readCache('products')?.length));
   const [adminDataLoaded, setAdminDataLoaded] = useState(false);
 
   // Load data from Supabase on mount
@@ -137,32 +141,46 @@ function AppContent() {
     };
   }, [location.pathname, navigate]);
 
-  // Load only storefront data on initial page load.
+  // Load storefront data in parallel and stream each slice to UI immediately (non-blocking).
   const loadPublicData = async () => {
-    try {
-      setLoading(true);
-      const [categoriesData, productsData, carouselData] = await Promise.all([
-        api.getAllCategories(),
-        api.getAllProducts(),
-        api.getAllCarouselItems()
-      ]);
+    const categoriesPromise = api.getAllCategories()
+      .then((data) => {
+        setCategories(data);
+        writeCache('categories', data);
+      })
+      .catch((error) => console.error('Error loading categories:', error))
+      .finally(() => setCategoriesLoading(false));
 
-      setCategories(categoriesData);
-      setProducts(productsData);
-      setCarouselItems(carouselData);
+    const carouselPromise = api.getAllCarouselItems()
+      .then((data) => {
+        setCarouselItems(data);
+        writeCache('carousel', data, { stripLargeDataUrls: true });
+      })
+      .catch((error) => console.error('Error loading carousel:', error));
 
-      try {
-        const reviewSummariesData = await api.getReviewSummaries();
-        setReviewSummaries(reviewSummariesData);
-      } catch (summaryError) {
-        console.warn('Review summaries failed to load:', summaryError);
-        setReviewSummaries([]);
-      }
-    } catch (error) {
-      console.error('Error loading data:', error);
-    } finally {
-      setLoading(false);
-    }
+    const reviewSummariesPromise = api.getReviewSummaries()
+      .then((data) => {
+        setReviewSummaries(data);
+        writeCache('reviewSummaries', data);
+      })
+      .catch((error) => {
+        console.warn('Review summaries failed to load:', error);
+      });
+
+    const productsPromise = api.getAllProducts()
+      .then((data) => {
+        setProducts(data);
+        writeCache('products', data, { stripLargeDataUrls: true });
+      })
+      .catch((error) => console.error('Error loading products:', error))
+      .finally(() => setProductsLoading(false));
+
+    await Promise.allSettled([
+      categoriesPromise,
+      carouselPromise,
+      reviewSummariesPromise,
+      productsPromise,
+    ]);
   };
 
   // Load heavier/sensitive data only after an admin opens the admin panel.
@@ -530,15 +548,8 @@ function AppContent() {
     });
   }, [products, reviewSummaries]);
 
-  if (loading) {
-    return (
-      <LoadingScreen />
-    );
-  }
-
-
   return (
-    <div className="min-h-screen bg-[linear-gradient(180deg,#f8fafc_0%,#eef2f7_45%,#ffffff_100%)] pb-20 lg:pb-0">
+    <div className="min-h-screen bg-surface text-ink pb-20 lg:pb-0">
       <Navbar
         currentUser={currentUser}
         onLogout={handleLogout}
@@ -547,76 +558,81 @@ function AppContent() {
         cartCount={cart.reduce((sum, item) => sum + item.quantity, 0)}
       />
 
-      <Routes>
-        <Route
-          path="/"
-          element={
-            <Landing
-              products={productsWithReviews}
-              categories={categories}
-              onToggleFavourite={handleToggleFavourite}
-              favourites={favourites}
-              onAddToCart={handleAddToCart}
-              onNavigate={handleNavigate}
-              carouselItems={carouselItems}
-            />
-          }
-        />
+      <Suspense fallback={<PageFallback />}>
+        <Routes>
+          <Route
+            path="/"
+            element={
+              <Landing
+                products={productsWithReviews}
+                categories={categories}
+                productsLoading={productsLoading}
+                categoriesLoading={categoriesLoading}
+                onToggleFavourite={handleToggleFavourite}
+                favourites={favourites}
+                onAddToCart={handleAddToCart}
+                onNavigate={handleNavigate}
+                carouselItems={carouselItems}
+              />
+            }
+          />
 
-        <Route
-          path="/catalog"
-          element={
-            <Catalog
-              products={productsWithReviews}
-              categories={categories}
-              onToggleFavourite={handleToggleFavourite}
-              favourites={favourites}
-              onAddToCart={handleAddToCart}
-            />
-          }
-        />
+          <Route
+            path="/catalog"
+            element={
+              <Catalog
+                products={productsWithReviews}
+                categories={categories}
+                loading={productsLoading}
+                onToggleFavourite={handleToggleFavourite}
+                favourites={favourites}
+                onAddToCart={handleAddToCart}
+              />
+            }
+          />
 
-        <Route
-          path="/favourites"
-          element={
-            <Favourites
-              favourites={favourites}
-              products={productsWithReviews}
-              onToggleFavourite={handleToggleFavourite}
-              onAddToCart={handleAddToCart}
-            />
-          }
-        />
+          <Route
+            path="/favourites"
+            element={
+              <Favourites
+                favourites={favourites}
+                products={productsWithReviews}
+                onToggleFavourite={handleToggleFavourite}
+                onAddToCart={handleAddToCart}
+                onNavigate={handleNavigate}
+              />
+            }
+          />
 
-        <Route
-          path="/cart"
-          element={
-            <Cart
-              cart={cart}
-              products={productsWithReviews}
-              onUpdateQuantity={handleUpdateCartQuantity}
-              onUpdateAmountGrams={handleUpdateCartAmountGrams}
-              onRemoveFromCart={handleRemoveFromCart}
-              onSubmitOrder={handleSubmitOrder}
-            />
-          }
-        />
+          <Route
+            path="/cart"
+            element={
+              <Cart
+                cart={cart}
+                products={productsWithReviews}
+                onUpdateQuantity={handleUpdateCartQuantity}
+                onUpdateAmountGrams={handleUpdateCartAmountGrams}
+                onRemoveFromCart={handleRemoveFromCart}
+                onSubmitOrder={handleSubmitOrder}
+                onNavigate={handleNavigate}
+              />
+            }
+          />
 
-        <Route
-          path="/login"
-          element={
-            <Login
-              onLogin={handleLogin}
-              onNavigate={handleNavigate}
-            />
-          }
-        />
+          <Route
+            path="/login"
+            element={
+              <Login
+                onLogin={handleLogin}
+                onNavigate={handleNavigate}
+              />
+            }
+          />
 
-        <Route
-          path="/admin"
-          element={
-            <ProtectedAdminRoute>
-              <Suspense fallback={<LoadingScreen />}>
+          <Route
+            path="/admin"
+            element={
+              <ProtectedAdminRoute>
                 <AdminPanel
                   categories={categories}
                   products={products}
@@ -641,35 +657,38 @@ function AppContent() {
                   currentUser={currentUser}
                   onUpdatePassword={handleUpdatePassword}
                 />
-              </Suspense>
-            </ProtectedAdminRoute>
-          }
-        />
+              </ProtectedAdminRoute>
+            }
+          />
 
-        <Route
-          path="/about"
-          element={<About />}
-        />
+          <Route
+            path="/about"
+            element={<About />}
+          />
 
-        <Route
-          path="/contact"
-          element={<Contact />}
-        />
-      </Routes>
+          <Route
+            path="/contact"
+            element={<Contact />}
+          />
+        </Routes>
+      </Suspense>
 
       <Footer categories={categories} />
     </div>
   );
 }
 
-function LoadingScreen() {
+function PageFallback() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-[linear-gradient(180deg,#f8fafc_0%,#eef2f7_100%)]">
-        <div className="text-center">
-          <div className="mx-auto mb-4 h-16 w-16 animate-spin rounded-full border-4 border-red-100 border-b-primary"></div>
-          <p className="font-bold text-gray-600">Yuklanmoqda...</p>
+    <div className="container mx-auto flex min-h-[60vh] items-center justify-center px-4 py-16">
+      <div className="flex flex-col items-center gap-3 text-center">
+        <div className="relative flex size-12 items-center justify-center rounded-2xl bg-obsidian font-mono text-sm font-bold text-white shadow-tonal-md ring-1 ring-gold/40">
+          999
+          <span className="absolute -inset-1.5 animate-ping rounded-2xl border border-primary/30 [animation-duration:1.8s]" />
         </div>
+        <p className="text-xs font-semibold text-ink-muted">Yuklanmoqda...</p>
       </div>
+    </div>
   );
 }
 
