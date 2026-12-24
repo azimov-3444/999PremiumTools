@@ -7,13 +7,13 @@
   },
   "plugins": {
     "StatusBar": {
-      "style": "DARK",
-      "backgroundColor": "#1e293b",
+      "style": "LIGHT",
+      "backgroundColor": "#F8F7F4",
       "overlaysWebView": false
     },
     "Keyboard": {
       "resize": "body",
-      "style": "DARK",
+      "style": "LIGHT",
       "resizeOnFullScreen": true
     }
   }

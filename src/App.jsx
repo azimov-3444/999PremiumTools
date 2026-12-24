@@ -112,11 +112,11 @@ function AppContent() {
     localStorage.setItem('cart', JSON.stringify(cart));
   }, [cart]);
 
-  // Handle Capacitor native back button & status bar
+  // Handle Capacitor native status bar & hardware back button
   useEffect(() => {
     try {
-      StatusBar.setStyle({ style: Style.Dark }).catch(() => {});
-      StatusBar.setBackgroundColor({ color: '#1e293b' }).catch(() => {});
+      StatusBar.setStyle({ style: Style.Light }).catch(() => {});
+      StatusBar.setBackgroundColor({ color: '#F8F7F4' }).catch(() => {});
     } catch (e) {
       // Non-native fallback
     }
@@ -549,7 +549,7 @@ function AppContent() {
   }, [products, reviewSummaries]);
 
   return (
-    <div className="min-h-screen bg-surface text-ink pb-20 lg:pb-0">
+    <div className="min-h-screen bg-surface text-ink pb-[calc(5.25rem+env(safe-area-inset-bottom))] lg:pb-0">
       <Navbar
         currentUser={currentUser}
         onLogout={handleLogout}
