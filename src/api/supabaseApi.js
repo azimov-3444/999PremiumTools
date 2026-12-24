@@ -630,3 +630,13 @@ export const toggleChatMessageReaction = async (messageId, payload) => {
     const res = await api.post(`/chats/messages/${messageId}/react`, payload);
     return res.data;
 };
+
+export const editChatMessage = async (messageId, payload) => {
+    const res = await api.patch(`/chats/messages/${messageId}`, payload);
+    return res.data;
+};
+
+export const deleteChatMessage = async (messageId, payload) => {
+    const res = await api.delete(`/chats/messages/${messageId}`, { data: payload });
+    return res.data;
+};

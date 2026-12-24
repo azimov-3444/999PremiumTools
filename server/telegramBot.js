@@ -53,6 +53,9 @@ export const formatChatNotification = (session = {}, message = {}) => {
     const productLine = message.product?.name
         ? `\n\n<b>🔧 Uskuna:</b> ${escapeHtml(message.product.name)}${message.product.brand ? ` (${escapeHtml(message.product.brand)})` : ''}`
         : '';
+    const replyLine = message.reply_to?.text
+        ? `\n\n<i>↩️ Javob berilayotgan xabar (${escapeHtml(message.reply_to.sender_name || (message.reply_to.sender === 'admin' ? 'Admin' : 'Mijoz'))}):\n«${escapeHtml(message.reply_to.text.slice(0, 120))}»</i>`
+        : '';
     const pageLine = session.page_url
         ? `\n<i>Sahifa: ${escapeHtml(session.page_url)}</i>`
         : '';
@@ -63,7 +66,7 @@ export const formatChatNotification = (session = {}, message = {}) => {
     return [
         `<b>💬 Yangi chat xabari • Chat #${session.id}</b>`,
         '',
-        `<b>Mijoz:</b> ${escapeHtml(session.customer_name || 'Mehmon')}${phoneLine}${tgLine}${productLine}${textLine}${pageLine}`,
+        `<b>Mijoz:</b> ${escapeHtml(session.customer_name || 'Mehmon')}${phoneLine}${tgLine}${productLine}${replyLine}${textLine}${pageLine}`,
         '',
         '<i>↩️ Javob berish uchun aynan shu xabarga Reply qiling.</i>'
     ].join('\n');

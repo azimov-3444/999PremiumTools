@@ -592,6 +592,43 @@ app.get('/api/orders', async (req, res) => {
 
 // ==================== LIVE CHAT & TELEGRAM WEBHOOK ROUTES ====================
 
+const sanitizeReplyTo = (replyTo) => {
+    if (!replyTo || !replyTo.id) return null;
+    return {
+        id: Number(replyTo.id),
+        sender: replyTo.sender === 'admin' ? 'admin' : 'customer',
+        sender_name: String(replyTo.senderName || replyTo.sender_name || '').trim().slice(0, 80),
+        text: String(replyTo.text || '').trim().slice(0, 180)
+    };
+};
+
+// Refresh session preview text from latest non-deleted message
+const refreshSessionPreview = async (sessionId) => {
+    const latest = await ChatMessage.findOne({ session_id: sessionId, is_deleted: { $ne: true } })
+        .sort({ id: -1 })
+        .lean();
+    if (latest) {
+        const preview = latest.product?.name
+            ? `[${latest.product.name}] ${latest.text || ''}`
+            : (latest.text || '');
+        await ChatSession.updateOne(
+            { id: sessionId },
+            {
+                $set: {
+                    last_message_text: preview.slice(0, 240),
+                    last_message_sender: latest.sender,
+                    last_message_at: latest.created_at
+                }
+            }
+        );
+    } else {
+        await ChatSession.updateOne(
+            { id: sessionId },
+            { $set: { last_message_text: "Xabar o'chirildi" } }
+        );
+    }
+};
+
 // Customer sends a message (creates a new session automatically if no valid sessionToken is sent)
 app.post('/api/chats/messages', async (req, res) => {
     try {
@@ -602,7 +639,8 @@ app.post('/api/chats/messages', async (req, res) => {
             customerTelegram,
             pageUrl,
             text,
-            product
+            product,
+            replyTo
         } = req.body || {};
 
         const cleanText = String(text || '').trim().slice(0, 2000);
@@ -661,6 +699,7 @@ app.post('/api/chats/messages', async (req, res) => {
             sender: 'customer',
             text: finalMsgText,
             product: cleanProduct,
+            reply_to: sanitizeReplyTo(replyTo),
             created_at: new Date()
         });
 
@@ -692,6 +731,7 @@ app.post('/api/chats/messages', async (req, res) => {
                 customer_phone: session.customer_phone,
                 customer_telegram: session.customer_telegram,
                 status: session.status,
+                unread_admin: session.unread_admin,
                 unread_customer: session.unread_customer
             },
             message: {
@@ -702,6 +742,10 @@ app.post('/api/chats/messages', async (req, res) => {
                 admin_source: msg.admin_source,
                 text: msg.text,
                 product: msg.product,
+                reply_to: msg.reply_to,
+                reactions: msg.reactions || [],
+                edited_at: msg.edited_at || null,
+                is_deleted: Boolean(msg.is_deleted),
                 created_at: msg.created_at
             }
         });
@@ -730,16 +774,29 @@ app.get('/api/chats/session/:token', async (req, res) => {
             .sort({ id: 1 })
             .lean();
 
-        // Always sync reactions for recent messages so updates on older bubbles appear live
-        const reactionDocs = await ChatMessage.find({
+        // Sync reactions, edits, and deletions on older messages in one lightweight query
+        const syncDocs = await ChatMessage.find({
             session_id: session.id,
-            'reactions.0': { $exists: true }
+            $or: [
+                { 'reactions.0': { $exists: true } },
+                { edited_at: { $ne: null } },
+                { is_deleted: true }
+            ]
         })
-            .select('id reactions -_id')
+            .select('id reactions text edited_at is_deleted -_id')
             .lean();
+        const messageUpdates = {};
         const reactionsByMessage = {};
-        for (const doc of reactionDocs) {
-            reactionsByMessage[doc.id] = doc.reactions || [];
+        for (const doc of syncDocs) {
+            messageUpdates[doc.id] = {
+                reactions: doc.reactions || [],
+                text: doc.text,
+                edited_at: doc.edited_at || null,
+                is_deleted: Boolean(doc.is_deleted)
+            };
+            if (doc.reactions?.length) {
+                reactionsByMessage[doc.id] = doc.reactions;
+            }
         }
 
         res.set('Cache-Control', 'no-store');
@@ -751,10 +808,12 @@ app.get('/api/chats/session/:token', async (req, res) => {
                 customer_phone: session.customer_phone,
                 customer_telegram: session.customer_telegram,
                 status: session.status,
+                unread_admin: session.unread_admin,
                 unread_customer: session.unread_customer
             },
             messages,
-            reactionsByMessage
+            reactionsByMessage,
+            messageUpdates
         });
     } catch (error) {
         res.status(500).json({ error: error.message });
@@ -843,7 +902,7 @@ app.get('/api/chats/:id/messages', async (req, res) => {
 app.post('/api/chats/:id/reply', async (req, res) => {
     try {
         const sessionId = Number(req.params.id);
-        const { adminName, text } = req.body || {};
+        const { adminName, text, replyTo } = req.body || {};
         const cleanText = String(text || '').trim().slice(0, 2000);
         if (!cleanText) return res.status(400).json({ error: 'Javob matni bo\'sh bo\'lishi mumkin emas.' });
 
@@ -858,6 +917,7 @@ app.post('/api/chats/:id/reply', async (req, res) => {
             admin_name: String(adminName || 'Admin').slice(0, 80),
             admin_source: 'web',
             text: cleanText,
+            reply_to: sanitizeReplyTo(replyTo),
             created_at: new Date()
         });
         await msg.save();
@@ -886,9 +946,88 @@ app.post('/api/chats/:id/reply', async (req, res) => {
                 admin_source: msg.admin_source,
                 text: msg.text,
                 product: msg.product,
+                reply_to: msg.reply_to,
+                reactions: msg.reactions || [],
+                edited_at: msg.edited_at || null,
+                is_deleted: Boolean(msg.is_deleted),
                 created_at: msg.created_at
             }
         });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// Edit own message (customer via sessionToken OR admin via role='admin')
+app.patch('/api/chats/messages/:messageId', async (req, res) => {
+    try {
+        const messageId = Number(req.params.messageId);
+        const { text, sessionToken, role } = req.body || {};
+        const cleanText = String(text || '').trim().slice(0, 2000);
+        if (!cleanText) return res.status(400).json({ error: 'Xabar matni bo\'sh bo\'lishi mumkin emas.' });
+
+        const msg = await ChatMessage.findOne({ id: messageId });
+        if (!msg || msg.is_deleted) return res.status(404).json({ error: 'Xabar topilmadi.' });
+
+        if (role === 'admin') {
+            if (msg.sender !== 'admin') return res.status(403).json({ error: 'Faqat o\'z xabaringizni tahrirlashingiz mumkin.' });
+        } else {
+            const session = await ChatSession.findOne({
+                id: msg.session_id,
+                session_token: String(sessionToken || '')
+            }).select('id').lean();
+            if (!session || msg.sender !== 'customer') {
+                return res.status(403).json({ error: 'Faqat o\'z xabaringizni tahrirlashingiz mumkin.' });
+            }
+        }
+
+        msg.text = cleanText;
+        msg.edited_at = new Date();
+        await msg.save();
+        await refreshSessionPreview(msg.session_id);
+
+        res.json({
+            message: {
+                id: msg.id,
+                text: msg.text,
+                edited_at: msg.edited_at,
+                is_deleted: Boolean(msg.is_deleted)
+            }
+        });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// Delete own message (soft-delete so both sides sync cleanly)
+app.delete('/api/chats/messages/:messageId', async (req, res) => {
+    try {
+        const messageId = Number(req.params.messageId);
+        const { sessionToken, role } = req.body || req.query || {};
+
+        const msg = await ChatMessage.findOne({ id: messageId });
+        if (!msg) return res.status(404).json({ error: 'Xabar topilmadi.' });
+
+        if (role === 'admin') {
+            if (msg.sender !== 'admin') return res.status(403).json({ error: 'Faqat o\'z xabaringizni o\'chirishingiz mumkin.' });
+        } else {
+            const session = await ChatSession.findOne({
+                id: msg.session_id,
+                session_token: String(sessionToken || '')
+            }).select('id').lean();
+            if (!session || msg.sender !== 'customer') {
+                return res.status(403).json({ error: 'Faqat o\'z xabaringizni o\'chirishingiz mumkin.' });
+            }
+        }
+
+        msg.is_deleted = true;
+        msg.text = '';
+        msg.product = null;
+        msg.reactions = [];
+        await msg.save();
+        await refreshSessionPreview(msg.session_id);
+
+        res.json({ messageId: msg.id, is_deleted: true });
     } catch (error) {
         res.status(500).json({ error: error.message });
     }

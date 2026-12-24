@@ -1,4 +1,5 @@
 import React from 'react';
+import { Check, CheckCheck, Copy, Pencil, Reply, SmilePlus, Trash2 } from 'lucide-react';
 import { cn } from '../../utils/cn';
 
 export const REACTION_EMOJIS = ['❤️', '👍', '🔥', '👏', '😂', '😮', '🙏'];
@@ -85,3 +86,116 @@ export const ReactionBadges = ({ reactions = [], myActor = '', align = 'left', o
     </div>
   );
 };
+
+// Shared Telegram-style compact action strip (Reply, Copy, Edit*, Delete*, React)
+export const MessageActionBar = ({
+  isOwn = false,
+  isCopied = false,
+  onReact,
+  onReply,
+  onCopy,
+  onEdit,
+  onDelete,
+}) => (
+  <div className="mb-0.5 flex flex-shrink-0 items-center gap-0.5 rounded-full border border-outline-variant/80 bg-surface-lowest px-1 py-0.5 opacity-85 shadow-sm transition lg:opacity-0 lg:group-hover:opacity-100">
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onReact?.();
+      }}
+      title="Reaksiya"
+      aria-label="Reaksiya qo'yish"
+      className="flex size-6 items-center justify-center rounded-full text-ink-muted transition hover:bg-surface-low hover:text-ink"
+    >
+      <SmilePlus className="size-3.5" />
+    </button>
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onReply?.();
+      }}
+      title="Javob berish (Reply)"
+      aria-label="Javob berish"
+      className="flex size-6 items-center justify-center rounded-full text-ink-muted transition hover:bg-surface-low hover:text-ink"
+    >
+      <Reply className="size-3.5" />
+    </button>
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        onCopy?.();
+      }}
+      title="Nusxalash"
+      aria-label="Nusxalash"
+      className="flex size-6 items-center justify-center rounded-full text-ink-muted transition hover:bg-surface-low hover:text-ink"
+    >
+      {isCopied ? <Check className="size-3.5 text-emerald-600" /> : <Copy className="size-3.5" />}
+    </button>
+    {isOwn && (
+      <>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onEdit?.();
+          }}
+          title="Tahrirlash"
+          aria-label="Tahrirlash"
+          className="flex size-6 items-center justify-center rounded-full text-ink-muted transition hover:bg-surface-low hover:text-ink"
+        >
+          <Pencil className="size-3" />
+        </button>
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            onDelete?.();
+          }}
+          title="O'chirish"
+          aria-label="O'chirish"
+          className="flex size-6 items-center justify-center rounded-full text-ink-muted transition hover:bg-primary-container hover:text-primary"
+        >
+          <Trash2 className="size-3" />
+        </button>
+      </>
+    )}
+  </div>
+);
+
+export const QuotedReplyBlock = ({ replyTo, dark = false, onClick }) => {
+  if (!replyTo?.text) return null;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        'mb-2 flex w-full flex-col items-start rounded-lg border-l-2 px-2.5 py-1.5 text-left transition',
+        dark
+          ? 'border-gold bg-white/10 hover:bg-white/15'
+          : 'border-gold bg-surface-low hover:bg-surface-container'
+      )}
+    >
+      <span className={cn('text-[10px] font-bold', dark ? 'text-gold' : 'text-[#7C5A18]')}>
+        {replyTo.sender_name || (replyTo.sender === 'admin' ? '999 Mutaxassis' : 'Mijoz')}
+      </span>
+      <span
+        className={cn(
+          'line-clamp-2 text-[11px] leading-snug',
+          dark ? 'text-white/75' : 'text-ink-muted'
+        )}
+      >
+        {replyTo.text}
+      </span>
+    </button>
+  );
+};
+
+export const ReadReceiptIcon = ({ isRead = false }) =>
+  isRead ? (
+    <CheckCheck className="size-3.5 text-gold" title="O'qildi" />
+  ) : (
+    <Check className="size-3.5 text-ink-muted" title="Yuborildi" />
+  );

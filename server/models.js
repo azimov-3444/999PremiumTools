@@ -134,6 +134,13 @@ const ChatReactionSchema = new mongoose.Schema({
     label: { type: String, default: '' }
 }, { _id: false });
 
+const ChatReplyToSchema = new mongoose.Schema({
+    id: Number,
+    sender: String,
+    sender_name: String,
+    text: String
+}, { _id: false });
+
 const ChatSessionSchema = new mongoose.Schema({
     id: { type: Number, required: true, unique: true },
     session_token: { type: String, required: true, unique: true, index: true },
@@ -158,7 +165,10 @@ const ChatMessageSchema = new mongoose.Schema({
     admin_source: { type: String, default: '' }, // 'web' | 'telegram'
     text: { type: String, default: '' },
     product: { type: ChatProductSnapshotSchema, default: null },
+    reply_to: { type: ChatReplyToSchema, default: null },
     reactions: { type: [ChatReactionSchema], default: [] },
+    edited_at: { type: Date, default: null },
+    is_deleted: { type: Boolean, default: false },
     telegram_refs: { type: [TelegramRefSchema], default: [] },
     created_at: { type: Date, default: Date.now }
 });

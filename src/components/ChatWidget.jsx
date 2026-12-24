@@ -1,11 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CheckCheck,
   MessageCircle,
   Package,
   Search,
   Send,
-  SmilePlus,
   Sparkles,
   User,
   Wrench,
@@ -18,8 +16,11 @@ import * as api from '../api/supabaseApi';
 import { cn } from '../utils/cn';
 import {
   applyOptimisticReaction,
+  MessageActionBar,
+  QuotedReplyBlock,
   ReactionBadges,
   ReactionPickerBar,
+  ReadReceiptIcon,
 } from './ui/ChatReactions';
 
 const CHAT_TOKEN_KEY = '999pt_chat_session_token';
@@ -77,6 +78,9 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
   const [showProfileForm, setShowProfileForm] = useState(false);
   const [pendingAction, setPendingAction] = useState(null);
   const [activeReactionMsgId, setActiveReactionMsgId] = useState(null);
+  const [replyingTo, setReplyingTo] = useState(null);
+  const [editingMsg, setEditingMsg] = useState(null);
+  const [copiedMsgId, setCopiedMsgId] = useState(null);
 
   const lastMessageIdRef = useRef(0);
   const messagesEndRef = useRef(null);
@@ -148,8 +152,9 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
             setUnreadCount(data.session.unread_customer || 0);
           }
         }
+        const updatesMap = data?.messageUpdates || null;
         const reactionsMap = data?.reactionsByMessage || null;
-        if ((Array.isArray(data?.messages) && data.messages.length > 0) || reactionsMap) {
+        if ((Array.isArray(data?.messages) && data.messages.length > 0) || updatesMap || reactionsMap) {
           setMessages((prev) => {
             let next = full && Array.isArray(data?.messages) ? data.messages : prev;
             if (!full && Array.isArray(data?.messages) && data.messages.length > 0) {
@@ -157,20 +162,36 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
               const fresh = data.messages.filter((m) => !existingIds.has(m.id));
               if (fresh.length > 0) next = [...prev, ...fresh];
             }
-            if (reactionsMap) {
-              let changed = next !== prev;
-              const synced = next.map((m) => {
-                const serverRx = reactionsMap[m.id] || [];
-                const curRx = m.reactions || [];
-                if (JSON.stringify(serverRx) !== JSON.stringify(curRx)) {
+            let changed = next !== prev;
+            const synced = next.map((m) => {
+              const upd = updatesMap?.[m.id];
+              if (upd) {
+                const sameRx = JSON.stringify(upd.reactions || []) === JSON.stringify(m.reactions || []);
+                const sameText = upd.text === m.text;
+                const sameEdited = (upd.edited_at || null) === (m.edited_at || null);
+                const sameDeleted = Boolean(upd.is_deleted) === Boolean(m.is_deleted);
+                if (!sameRx || !sameText || !sameEdited || !sameDeleted) {
                   changed = true;
-                  return { ...m, reactions: serverRx };
+                  return {
+                    ...m,
+                    reactions: upd.reactions || [],
+                    text: upd.text,
+                    edited_at: upd.edited_at || null,
+                    is_deleted: Boolean(upd.is_deleted),
+                    ...(upd.is_deleted ? { product: null } : {}),
+                  };
                 }
                 return m;
-              });
-              return changed ? synced : prev;
-            }
-            return next;
+              }
+              if (reactionsMap && reactionsMap[m.id]) {
+                if (JSON.stringify(reactionsMap[m.id]) !== JSON.stringify(m.reactions || [])) {
+                  changed = true;
+                  return { ...m, reactions: reactionsMap[m.id] };
+                }
+              }
+              return m;
+            });
+            return changed ? synced : prev;
           });
         }
       } catch (err) {
@@ -253,6 +274,7 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
         pageUrl: window.location.pathname + window.location.search,
         text: cleanText,
         product: product || null,
+        replyTo: replyingTo || null,
       });
 
       if (data?.session?.session_token) {
@@ -270,6 +292,7 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
 
       setDraft('');
       setAttachedProduct(null);
+      setReplyingTo(null);
       setShowProfileForm(false);
       setPendingAction(null);
     } catch (error) {
@@ -337,10 +360,97 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
     }
   };
 
-  const handleFormSubmit = (e) => {
+  const handleCopyMessage = async (msg) => {
+    const content = [msg.product?.name, msg.text].filter(Boolean).join(' — ');
+    if (!content) return;
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopiedMsgId(msg.id);
+      toast.success('Nusxalandi!');
+      setTimeout(() => setCopiedMsgId((cur) => (cur === msg.id ? null : cur)), 1600);
+    } catch {
+      toast.error("Nusxalab bo'lmadi");
+    }
+  };
+
+  const handleStartReply = (msg) => {
+    setEditingMsg(null);
+    setReplyingTo({
+      id: msg.id,
+      sender: msg.sender,
+      senderName: msg.sender === 'admin' ? (msg.admin_name || '999 Mutaxassis') : (profile.name || 'Siz'),
+      text: msg.text || msg.product?.name || '',
+    });
+    setTimeout(() => inputRef.current?.focus(), 60);
+  };
+
+  const handleStartEdit = (msg) => {
+    setReplyingTo(null);
+    setEditingMsg(msg);
+    setDraft(msg.text || '');
+    setTimeout(() => inputRef.current?.focus(), 60);
+  };
+
+  const handleDeleteMessage = async (msg) => {
+    if (!sessionToken) return;
+    setMessages((prev) =>
+      prev.map((m) => (m.id === msg.id ? { ...m, is_deleted: true, text: '', product: null, reactions: [] } : m))
+    );
+    try {
+      await api.deleteChatMessage(msg.id, { sessionToken, role: 'customer' });
+      toast.info("Xabar o'chirildi");
+    } catch (error) {
+      toast.error(error?.response?.data?.error || "O'chirib bo'lmadi");
+      syncSession({ full: true });
+    }
+  };
+
+  const handleFormSubmit = async (e) => {
     e.preventDefault();
+    if (editingMsg) {
+      const clean = draft.trim();
+      if (!clean) return;
+      try {
+        setSending(true);
+        const res = await api.editChatMessage(editingMsg.id, {
+          text: clean,
+          sessionToken,
+          role: 'customer',
+        });
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === editingMsg.id
+              ? { ...m, text: res?.message?.text || clean, edited_at: res?.message?.edited_at || new Date().toISOString() }
+              : m
+          )
+        );
+        setEditingMsg(null);
+        setDraft('');
+      } catch (error) {
+        toast.error(error?.response?.data?.error || 'Tahrirlab bo‘lmadi');
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
     performSend({ text: draft, product: attachedProduct });
   };
+
+  const scrollToMessage = (id) => {
+    const el = document.getElementById(`chat-msg-${id}`);
+    if (el) {
+      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      el.classList.add('ring-2', 'ring-gold/60', 'rounded-2xl');
+      setTimeout(() => el.classList.remove('ring-2', 'ring-gold/60', 'rounded-2xl'), 1100);
+    }
+  };
+
+  const lastAdminMsgId = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      if (messages[i].sender === 'admin') return messages[i].id;
+    }
+    return 0;
+  }, [messages]);
 
   return (
     <>
@@ -641,12 +751,28 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
                     const isCustomer = msg.sender === 'customer';
                     const myEmoji = (msg.reactions || []).find((r) => r.actor === 'customer')?.emoji || '';
                     const pickerVisible = activeReactionMsgId === msg.id;
+                    const isReadByAdmin = isCustomer && (msg.id < lastAdminMsgId || (session?.unread_admin || 0) === 0);
+
+                    if (msg.is_deleted) {
+                      return (
+                        <div
+                          key={msg.id}
+                          id={`chat-msg-${msg.id}`}
+                          className={cn('flex flex-col', isCustomer ? 'items-end' : 'items-start')}
+                        >
+                          <div className="rounded-2xl border border-dashed border-outline-variant bg-surface-low px-3.5 py-2 text-xs italic text-ink-muted">
+                            Xabar o‘chirildi
+                          </div>
+                        </div>
+                      );
+                    }
 
                     return (
                       <div
                         key={msg.id}
+                        id={`chat-msg-${msg.id}`}
                         className={cn(
-                          'group relative flex flex-col gap-1',
+                          'group relative flex flex-col gap-1 transition-all',
                           isCustomer ? 'items-end' : 'items-start'
                         )}
                       >
@@ -677,12 +803,18 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
                             onDoubleClick={() => handleToggleReaction(msg.id, '❤️')}
                             title="Ikki marta bosib ❤️ qo'yish"
                             className={cn(
-                              'max-w-[82%] cursor-pointer select-text rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed shadow-tonal-sm transition-transform active:scale-[0.99]',
+                              'max-w-[76%] cursor-pointer select-text rounded-2xl px-3.5 py-2.5 text-sm leading-relaxed shadow-tonal-sm transition-transform active:scale-[0.99]',
                               isCustomer
                                 ? 'rounded-br-md bg-obsidian text-white'
                                 : 'rounded-bl-md border border-gold/30 bg-surface-lowest text-ink'
                             )}
                           >
+                            <QuotedReplyBlock
+                              replyTo={msg.reply_to}
+                              dark={isCustomer}
+                              onClick={() => scrollToMessage(msg.reply_to?.id)}
+                            />
+
                             {msg.product?.name && (
                               <div
                                 className={cn(
@@ -727,17 +859,15 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
                             <p className="whitespace-pre-wrap break-words text-[13px]">{msg.text}</p>
                           </div>
 
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setActiveReactionMsgId((cur) => (cur === msg.id ? null : msg.id));
-                            }}
-                            aria-label="Reaksiya qo'yish"
-                            className="mb-0.5 flex size-7 flex-shrink-0 items-center justify-center rounded-full border border-outline-variant/80 bg-surface-lowest text-ink-muted opacity-75 transition hover:border-gold hover:text-ink hover:opacity-100 lg:opacity-0 lg:group-hover:opacity-100"
-                          >
-                            <SmilePlus className="size-3.5" />
-                          </button>
+                          <MessageActionBar
+                            isOwn={isCustomer}
+                            isCopied={copiedMsgId === msg.id}
+                            onReact={() => setActiveReactionMsgId((cur) => (cur === msg.id ? null : msg.id))}
+                            onReply={() => handleStartReply(msg)}
+                            onCopy={() => handleCopyMessage(msg)}
+                            onEdit={() => handleStartEdit(msg)}
+                            onDelete={() => handleDeleteMessage(msg)}
+                          />
                         </div>
 
                         <ReactionBadges
@@ -748,8 +878,9 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
                         />
 
                         <span className="flex items-center gap-1 px-1 font-mono text-[10px] text-ink-muted">
+                          {msg.edited_at && <span className="font-sans italic opacity-80">tahrirlangan ·</span>}
                           {formatTime(msg.created_at)}
-                          {isCustomer && <CheckCheck className="size-3 text-gold" />}
+                          {isCustomer && <ReadReceiptIcon isRead={isReadByAdmin} />}
                         </span>
                       </div>
                     );
@@ -784,6 +915,34 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
                   ))}
                 </div>
               </div>
+
+              {/* Reply or Edit Preview Bar */}
+              {(replyingTo || editingMsg) && (
+                <div className="flex items-center gap-2.5 border-t border-gold/25 bg-surface-low px-3.5 py-2">
+                  <div className="min-w-0 flex-1 border-l-2 border-gold pl-2.5">
+                    <p className="text-[10px] font-bold text-[#7C5A18]">
+                      {editingMsg ? 'Xabarni tahrirlash' : `Javob: ${replyingTo.senderName}`}
+                    </p>
+                    <p className="truncate text-xs text-ink-muted">
+                      {editingMsg ? editingMsg.text : replyingTo.text}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReplyingTo(null);
+                      if (editingMsg) {
+                        setEditingMsg(null);
+                        setDraft('');
+                      }
+                    }}
+                    aria-label="Bekor qilish"
+                    className="flex size-7 items-center justify-center rounded-full text-ink-muted transition hover:bg-surface-lowest hover:text-primary"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
+              )}
 
               {/* Attached Product Preview */}
               {attachedProduct && (

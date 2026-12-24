@@ -1,7 +1,35 @@
-import React from 'react';
-import { Clock, CreditCard, MapPin, Phone, ShieldCheck, Truck } from 'lucide-react';
+import React, { useState } from 'react';
+import { Check, Clock, Copy, CreditCard, MapPin, Phone, ShieldCheck, Truck } from 'lucide-react';
+import { toast } from 'react-toastify';
 import SEO from './SEO';
 import { useLanguage } from '../i18n/LanguageContext';
+
+const CopyButton = ({ value, label }) => {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      toast.success(`${label} nusxalandi!`);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      toast.error("Nusxalab bo'lmadi");
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={handleCopy}
+      title={`${label} nusxalash`}
+      aria-label={`${label} nusxalash`}
+      className="inline-flex size-7 flex-shrink-0 items-center justify-center rounded-lg border border-outline-variant bg-surface-lowest text-ink-muted transition hover:border-gold hover:text-ink"
+    >
+      {copied ? <Check className="size-3.5 text-emerald-600" /> : <Copy className="size-3.5" />}
+    </button>
+  );
+};
 
 const Contact = () => {
   const { t } = useLanguage();
@@ -33,9 +61,12 @@ const Contact = () => {
                   <div className="flex size-11 flex-shrink-0 items-center justify-center rounded-xl bg-primary-container text-primary">
                     <MapPin className="size-5" />
                   </div>
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <h3 className="text-sm font-bold text-ink">{t.contact.address}</h3>
-                    <p className="mt-1 text-sm leading-6 text-ink-muted">{t.contact.addressFull}</p>
+                    <div className="mt-1 flex items-start justify-between gap-2">
+                      <p className="text-sm leading-6 text-ink-muted">{t.contact.addressFull}</p>
+                      <CopyButton value={t.contact.addressFull} label="Manzil" />
+                    </div>
                   </div>
                 </div>
 
@@ -43,15 +74,21 @@ const Contact = () => {
                   <div className="flex size-11 flex-shrink-0 items-center justify-center rounded-xl bg-primary-container text-primary">
                     <Phone className="size-5" />
                   </div>
-                  <div>
+                  <div className="min-w-0 flex-1">
                     <h3 className="text-sm font-bold text-ink">{t.contact.phone}</h3>
-                    <div className="mt-1 flex flex-col gap-1 font-mono text-sm text-ink-muted">
-                      <a href="tel:+998935959090" className="transition hover:text-primary">
-                        +998 93 595 90 90
-                      </a>
-                      <a href="tel:+998335959090" className="transition hover:text-primary">
-                        +998 33 595 90 90
-                      </a>
+                    <div className="mt-1 flex flex-col gap-1.5 font-mono text-sm text-ink-muted">
+                      <div className="flex items-center justify-between gap-2">
+                        <a href="tel:+998935959090" className="transition hover:text-primary">
+                          +998 93 595 90 90
+                        </a>
+                        <CopyButton value="+998 93 595 90 90" label="Telefon" />
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <a href="tel:+998335959090" className="transition hover:text-primary">
+                          +998 33 595 90 90
+                        </a>
+                        <CopyButton value="+998 33 595 90 90" label="Telefon" />
+                      </div>
                     </div>
                   </div>
                 </div>

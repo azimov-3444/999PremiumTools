@@ -1,6 +1,7 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  Copy,
   ExternalLink,
   MessageCircle,
   Package,
@@ -8,16 +9,19 @@ import {
   RefreshCw,
   Search,
   Send,
-  SmilePlus,
   User,
+  X,
 } from 'lucide-react';
 import { toast } from 'react-toastify';
 import * as api from '../api/supabaseApi';
 import { cn } from '../utils/cn';
 import {
   applyOptimisticReaction,
+  MessageActionBar,
+  QuotedReplyBlock,
   ReactionBadges,
   ReactionPickerBar,
+  ReadReceiptIcon,
 } from './ui/ChatReactions';
 
 const ADMIN_QUICK_REPLIES = [
@@ -53,6 +57,9 @@ const AdminChatsTab = ({ currentUser, onUnreadChange }) => {
   const [loadingThread, setLoadingThread] = useState(false);
   const [sending, setSending] = useState(false);
   const [activeReactionMsgId, setActiveReactionMsgId] = useState(null);
+  const [replyingTo, setReplyingTo] = useState(null);
+  const [editingMsg, setEditingMsg] = useState(null);
+  const [copiedMsgId, setCopiedMsgId] = useState(null);
 
   const adminName =
     [currentUser?.firstName, currentUser?.lastName].filter(Boolean).join(' ') ||
@@ -119,19 +126,97 @@ const AdminChatsTab = ({ currentUser, onUnreadChange }) => {
     );
   });
 
+  const handleCopyText = async (text, key = 'inline') => {
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedMsgId(key);
+      toast.success('Nusxalandi!');
+      setTimeout(() => setCopiedMsgId((cur) => (cur === key ? null : cur)), 1600);
+    } catch {
+      toast.error("Nusxalab bo'lmadi");
+    }
+  };
+
+  const handleStartReply = (msg) => {
+    setEditingMsg(null);
+    setReplyingTo({
+      id: msg.id,
+      sender: msg.sender,
+      senderName: msg.sender === 'admin' ? (msg.admin_name || 'Admin') : (activeSession?.customer_name || 'Mijoz'),
+      text: msg.text || msg.product?.name || '',
+    });
+  };
+
+  const handleStartEdit = (msg) => {
+    setReplyingTo(null);
+    setEditingMsg(msg);
+    setReplyText(msg.text || '');
+  };
+
+  const handleDeleteMessage = async (msg) => {
+    setMessages((prev) =>
+      prev.map((m) => (m.id === msg.id ? { ...m, is_deleted: true, text: '', product: null, reactions: [] } : m))
+    );
+    try {
+      await api.deleteChatMessage(msg.id, { role: 'admin' });
+      toast.info("Xabar o'chirildi");
+      loadSessions();
+    } catch (error) {
+      toast.error(error?.response?.data?.error || "O'chirib bo'lmadi");
+      loadThread(selectedId, { silent: true });
+    }
+  };
+
+  const lastCustomerMsgId = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      if (messages[i].sender === 'customer') return messages[i].id;
+    }
+    return 0;
+  }, [messages]);
+
   const handleSendReply = async (textToSend = replyText) => {
     const clean = String(textToSend || '').trim();
     if (!clean || !selectedId) return;
+
+    if (editingMsg && textToSend === replyText) {
+      try {
+        setSending(true);
+        const res = await api.editChatMessage(editingMsg.id, {
+          text: clean,
+          role: 'admin',
+        });
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === editingMsg.id
+              ? { ...m, text: res?.message?.text || clean, edited_at: res?.message?.edited_at || new Date().toISOString() }
+              : m
+          )
+        );
+        setEditingMsg(null);
+        setReplyText('');
+        loadSessions();
+        toast.success('Xabar tahrirlandi!');
+      } catch (error) {
+        toast.error(error?.response?.data?.error || 'Tahrirlab bo‘lmadi.');
+      } finally {
+        setSending(false);
+      }
+      return;
+    }
+
     try {
       setSending(true);
       const data = await api.sendAdminChatReply(selectedId, {
         adminName,
         text: clean,
+        replyTo: replyingTo || null,
       });
       if (data?.message) {
         setMessages((prev) => [...prev, data.message]);
       }
       setReplyText('');
+      setReplyingTo(null);
       loadSessions();
       toast.success('Javob yuborildi!');
     } catch (error) {
@@ -320,13 +405,23 @@ const AdminChatsTab = ({ currentUser, onUnreadChange }) => {
                   </h4>
                   <div className="flex flex-wrap items-center gap-3 text-[11px] text-white/70">
                     {activeSession.customer_phone && (
-                      <a
-                        href={`tel:${activeSession.customer_phone}`}
-                        className="inline-flex items-center gap-1 font-mono hover:text-gold"
-                      >
-                        <Phone className="size-3" />
-                        {activeSession.customer_phone}
-                      </a>
+                      <span className="inline-flex items-center gap-1.5 font-mono">
+                        <a
+                          href={`tel:${activeSession.customer_phone}`}
+                          className="inline-flex items-center gap-1 hover:text-gold"
+                        >
+                          <Phone className="size-3" />
+                          {activeSession.customer_phone}
+                        </a>
+                        <button
+                          type="button"
+                          onClick={() => handleCopyText(activeSession.customer_phone, 'phone')}
+                          title="Telefonni nusxalash"
+                          className="text-white/60 transition hover:text-gold"
+                        >
+                          <Copy className="size-3" />
+                        </button>
+                      </span>
                     )}
                     {activeSession.customer_telegram && (
                       <a
@@ -373,6 +468,20 @@ const AdminChatsTab = ({ currentUser, onUnreadChange }) => {
                   const isAdmin = msg.sender === 'admin';
                   const myEmoji = (msg.reactions || []).find((r) => r.actor === adminActor)?.emoji || '';
                   const pickerVisible = activeReactionMsgId === msg.id;
+                  const isReadByCustomer = isAdmin && (msg.id < lastCustomerMsgId || (activeSession?.unread_customer || 0) === 0);
+
+                  if (msg.is_deleted) {
+                    return (
+                      <div
+                        key={msg.id}
+                        className={cn('flex flex-col', isAdmin ? 'items-end' : 'items-start')}
+                      >
+                        <div className="rounded-2xl border border-dashed border-outline-variant bg-surface-low px-4 py-2 text-xs italic text-ink-muted">
+                          Xabar o‘chirildi
+                        </div>
+                      </div>
+                    );
+                  }
 
                   return (
                     <div
@@ -405,12 +514,14 @@ const AdminChatsTab = ({ currentUser, onUnreadChange }) => {
                           onDoubleClick={() => handleToggleReaction(msg.id, '❤️')}
                           title="Ikki marta bosib ❤️ qo'yish"
                           className={cn(
-                            'max-w-[78%] cursor-pointer rounded-2xl px-4 py-2.5 text-sm shadow-tonal-sm',
+                            'max-w-[74%] cursor-pointer rounded-2xl px-4 py-2.5 text-sm shadow-tonal-sm',
                             isAdmin
                               ? 'rounded-br-md bg-obsidian text-white'
                               : 'rounded-bl-md border border-outline-variant bg-white text-ink'
                           )}
                         >
+                          <QuotedReplyBlock replyTo={msg.reply_to} dark={isAdmin} />
+
                           {msg.product?.name && (
                             <div
                               className={cn(
@@ -440,17 +551,15 @@ const AdminChatsTab = ({ currentUser, onUnreadChange }) => {
                           <p className="whitespace-pre-wrap break-words">{msg.text}</p>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setActiveReactionMsgId((cur) => (cur === msg.id ? null : msg.id));
-                          }}
-                          aria-label="Reaksiya qo'yish"
-                          className="mb-0.5 flex size-7 flex-shrink-0 items-center justify-center rounded-full border border-outline-variant bg-white text-ink-muted opacity-75 transition hover:border-gold hover:text-ink hover:opacity-100 lg:opacity-0 lg:group-hover:opacity-100"
-                        >
-                          <SmilePlus className="size-3.5" />
-                        </button>
+                        <MessageActionBar
+                          isOwn={isAdmin}
+                          isCopied={copiedMsgId === msg.id}
+                          onReact={() => setActiveReactionMsgId((cur) => (cur === msg.id ? null : msg.id))}
+                          onReply={() => handleStartReply(msg)}
+                          onCopy={() => handleCopyText([msg.product?.name, msg.text].filter(Boolean).join(' — '), msg.id)}
+                          onEdit={() => handleStartEdit(msg)}
+                          onDelete={() => handleDeleteMessage(msg)}
+                        />
                       </div>
 
                       <ReactionBadges
@@ -460,14 +569,44 @@ const AdminChatsTab = ({ currentUser, onUnreadChange }) => {
                         onToggle={(emoji) => handleToggleReaction(msg.id, emoji)}
                       />
 
-                      <span className="px-1 font-mono text-[10px] text-ink-muted">
+                      <span className="flex items-center gap-1 px-1 font-mono text-[10px] text-ink-muted">
+                        {msg.edited_at && <span className="font-sans italic opacity-80">tahrirlangan ·</span>}
                         {formatDateTime(msg.created_at)}
+                        {isAdmin && <ReadReceiptIcon isRead={isReadByCustomer} />}
                       </span>
                     </div>
                   );
                 })
               )}
             </div>
+
+            {/* Reply / Edit Preview Bar */}
+            {(replyingTo || editingMsg) && (
+              <div className="flex items-center gap-2 border-t border-gold/25 bg-gold-soft/50 px-4 py-2">
+                <div className="min-w-0 flex-1 border-l-2 border-gold pl-2.5">
+                  <p className="text-[10px] font-bold text-[#7C5A18]">
+                    {editingMsg ? 'Xabarni tahrirlash' : `Javob: ${replyingTo.senderName}`}
+                  </p>
+                  <p className="truncate text-xs text-ink-muted">
+                    {editingMsg ? editingMsg.text : replyingTo.text}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReplyingTo(null);
+                    if (editingMsg) {
+                      setEditingMsg(null);
+                      setReplyText('');
+                    }
+                  }}
+                  aria-label="Bekor qilish"
+                  className="flex size-7 items-center justify-center rounded-full text-ink-muted transition hover:bg-white hover:text-primary"
+                >
+                  <X className="size-4" />
+                </button>
+              </div>
+            )}
 
             {/* Quick Reply Templates */}
             <div className="border-t border-outline-variant bg-surface-low px-3 py-2">
