@@ -1,4 +1,4 @@
-const CACHE_PREFIX = '999pt_cache_v1_';
+const CACHE_PREFIX = '999pt_cache_v2_';
 
 // Strip oversized inline data:image/ URLs before writing to localStorage so quota is never exceeded
 const sanitizeForStorage = (value) => {

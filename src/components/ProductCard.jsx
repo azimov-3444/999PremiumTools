@@ -95,10 +95,10 @@ const ProductCard = ({ product, onAddToCart, onToggleFavourite, isFavourite }) =
           <Heart className={cn('size-4 sm:size-[18px]', isFavourite && 'fill-current')} />
         </button>
 
-        {/* Studio Product Image Container */}
+        {/* Studio Product Image Container (Pure white so studio cutouts blend seamlessly) */}
         <div
           onClick={() => setShowModal(true)}
-          className="relative flex aspect-[4/3] cursor-pointer items-center justify-center overflow-hidden bg-surface-low"
+          className="relative flex aspect-[4/3] cursor-pointer items-center justify-center overflow-hidden border-b border-outline-variant/60 bg-white"
         >
           {visibleImages.length > 0 ? (
             <>
@@ -107,7 +107,7 @@ const ProductCard = ({ product, onAddToCart, onToggleFavourite, isFavourite }) =
                 alt={productName}
                 loading="lazy"
                 decoding="async"
-                className="h-full w-full object-cover transition-transform duration-500 ease-m3-emphasized group-hover:scale-105"
+                className="h-full w-full object-contain p-2 transition-transform duration-500 ease-m3-emphasized group-hover:scale-105"
                 onError={() => handleImageError(currentImage?.url)}
               />
 

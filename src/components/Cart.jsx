@@ -141,12 +141,12 @@ const Cart = ({
                 key={item.product.id}
                 className="tonal-card flex gap-4 rounded-2xl p-3.5 sm:p-5"
               >
-                <div className="flex size-20 flex-shrink-0 items-center justify-center overflow-hidden rounded-xl bg-surface-low sm:size-24">
+                <div className="flex size-20 flex-shrink-0 items-center justify-center overflow-hidden rounded-xl border border-outline-variant/60 bg-white sm:size-24">
                   {item.image ? (
                     <img
                       src={item.image}
                       alt={item.productName}
-                      className="h-full w-full object-cover"
+                      className="h-full w-full object-contain p-1.5"
                     />
                   ) : (
                     <ImageOff className="size-7 text-ink-muted" />
