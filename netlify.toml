@@ -2,6 +2,11 @@
   command = "npm run build"
   publish = "dist"
 
+[build.environment]
+  VITE_API_URL = "https://999-premium-tools.vercel.app/api"
+  VITE_FALLBACK_API_URL = "https://999-premium-tools.vercel.app/api"
+  VITE_ORDER_API_URL = "https://999-premium-tools.vercel.app/api"
+
 [[redirects]]
   from = "/*"
   to = "/index.html"

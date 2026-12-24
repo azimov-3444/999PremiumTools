@@ -1,5 +1,9 @@
-// API Base URL
-const API_URL = import.meta.env.VITE_API_URL || 'https://999-premium-tools.vercel.app/api';
+// API Base URL (guard against stale legacy Render env vars)
+const DEFAULT_LIVE_API_URL = 'https://999-premium-tools.vercel.app/api';
+const rawApiUrl = String(import.meta.env.VITE_API_URL || '').trim();
+const API_URL = (!rawApiUrl || /onrender\.com/i.test(rawApiUrl))
+    ? DEFAULT_LIVE_API_URL
+    : rawApiUrl.replace(/\/+$/, '');
 
 // Helper function for API calls
 async function apiCall(endpoint, options = {}) {

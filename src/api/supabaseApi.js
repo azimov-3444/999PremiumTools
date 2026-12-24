@@ -1,8 +1,19 @@
 import axios from 'axios';
 
-const API_URL = import.meta.env.VITE_API_URL || 'https://999-premium-tools.vercel.app/api';
-const FALLBACK_API_URL = import.meta.env.VITE_FALLBACK_API_URL || 'https://999-premium-tools.vercel.app/api';
-const ORDER_API_URL = import.meta.env.VITE_ORDER_API_URL || API_URL;
+const DEFAULT_LIVE_API_URL = 'https://999-premium-tools.vercel.app/api';
+
+// Guard against stale legacy Render env vars (e.g. old Netlify VITE_API_URL pointing to onrender.com)
+const normalizeApiUrl = (rawUrl) => {
+    const trimmed = String(rawUrl || '').trim();
+    if (!trimmed || /onrender\.com/i.test(trimmed)) {
+        return DEFAULT_LIVE_API_URL;
+    }
+    return trimmed.replace(/\/+$/, '');
+};
+
+const API_URL = normalizeApiUrl(import.meta.env.VITE_API_URL);
+const FALLBACK_API_URL = normalizeApiUrl(import.meta.env.VITE_FALLBACK_API_URL);
+const ORDER_API_URL = normalizeApiUrl(import.meta.env.VITE_ORDER_API_URL || API_URL);
 
 const API_ORIGIN = (() => {
     try {
