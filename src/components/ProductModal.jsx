@@ -434,29 +434,45 @@ const ProductModal = ({ product, onClose, onAddToCart, onToggleFavourite, isFavo
                             </div>
 
                             {/* Big Action Buttons */}
-                            <div className="pt-3 grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3">
-                                <button
-                                    onClick={() => onAddToCart?.(product.id)}
-                                    disabled={product.inStock === false}
-                                    className="flex h-14 w-full items-center justify-center gap-3 rounded-2xl bg-primary px-8 text-base font-black text-white shadow-xl shadow-red-900/25 transition-all hover:bg-red-700 hover:scale-[1.01] active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-500"
-                                >
-                                    <svg className="h-6 w-6 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 3h2l.4 2M7 13h9.5l3-7H5.4M7 13L5.4 5M7 13l-1.2 1.2C5.2 14.8 5.6 16 6.5 16H17m-9 4a1 1 0 100-2 1 1 0 000 2zm8 0a1 1 0 100-2 1 1 0 000 2z" />
-                                    </svg>
-                                    <span>Savatchaga qo'shish</span>
-                                </button>
+                            <div className="pt-3 flex flex-col gap-2.5">
+                                <div className="grid grid-cols-1 sm:grid-cols-[1fr_auto] gap-3">
+                                    <button
+                                        onClick={() => onAddToCart?.(product.id)}
+                                        disabled={product.inStock === false}
+                                        className="flex h-14 w-full items-center justify-center gap-3 rounded-2xl bg-primary px-8 text-base font-black text-white shadow-xl shadow-red-900/25 transition-all hover:bg-red-700 hover:scale-[1.01] active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-gray-300 disabled:text-gray-500"
+                                    >
+                                        <svg className="h-6 w-6 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 3h2l.4 2M7 13h9.5l3-7H5.4M7 13L5.4 5M7 13l-1.2 1.2C5.2 14.8 5.6 16 6.5 16H17m-9 4a1 1 0 100-2 1 1 0 000 2zm8 0a1 1 0 100-2 1 1 0 000 2z" />
+                                        </svg>
+                                        <span>Savatchaga qo'shish</span>
+                                    </button>
+
+                                    <button
+                                        onClick={() => onToggleFavourite(product.id)}
+                                        className={`flex h-14 items-center justify-center gap-2.5 rounded-2xl border-2 px-6 text-base font-black transition-all active:scale-[0.98] ${isFavourite
+                                            ? 'border-primary bg-primary text-white shadow-lg shadow-red-900/20'
+                                            : 'border-gray-200 bg-white text-gray-800 hover:border-primary hover:bg-red-50 hover:text-primary'
+                                            }`}
+                                    >
+                                        <svg className="h-6 w-6 flex-shrink-0" fill={isFavourite ? 'currentColor' : 'none'} stroke="currentColor" viewBox="0 0 24 24">
+                                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
+                                        </svg>
+                                        <span className="hidden sm:inline">{isFavourite ? t.product.inFavorites : t.product.addToFavorites}</span>
+                                    </button>
+                                </div>
 
                                 <button
-                                    onClick={() => onToggleFavourite(product.id)}
-                                    className={`flex h-14 items-center justify-center gap-2.5 rounded-2xl border-2 px-6 text-base font-black transition-all active:scale-[0.98] ${isFavourite
-                                        ? 'border-primary bg-primary text-white shadow-lg shadow-red-900/20'
-                                        : 'border-gray-200 bg-white text-gray-800 hover:border-primary hover:bg-red-50 hover:text-primary'
-                                        }`}
+                                    type="button"
+                                    onClick={() => {
+                                        onClose?.();
+                                        window.dispatchEvent(new CustomEvent('open-999-chat', { detail: { product } }));
+                                    }}
+                                    className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl border border-[#B58A3A]/50 bg-[#121316] px-6 text-sm font-bold text-white transition hover:bg-[#1B1D22] active:scale-[0.98]"
                                 >
-                                    <svg className="h-6 w-6 flex-shrink-0" fill={isFavourite ? 'currentColor' : 'none'} stroke="currentColor" viewBox="0 0 24 24">
-                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4.318 6.318a4.5 4.5 0 000 6.364L12 20.364l7.682-7.682a4.5 4.5 0 00-6.364-6.364L12 7.636l-1.318-1.318a4.5 4.5 0 00-6.364 0z" />
+                                    <svg className="h-5 w-5 text-[#B58A3A]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 10h.01M12 10h.01M16 10h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
                                     </svg>
-                                    <span className="hidden sm:inline">{isFavourite ? t.product.inFavorites : t.product.addToFavorites}</span>
+                                    <span>Bu uskuna haqida chatda so‘rash</span>
                                 </button>
                             </div>
                         </div>

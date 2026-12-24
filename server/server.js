@@ -3,7 +3,8 @@ import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import { connectDB } from './db.js';
-import { User, Category, Product, Review, CarouselItem, VisitStat, Order, TelegramAdmin, MediaAsset } from './models.js';
+import crypto from 'crypto';
+import { User, Category, Product, Review, CarouselItem, VisitStat, Order, TelegramAdmin, MediaAsset, ChatSession, ChatMessage } from './models.js';
 import { createTelegramBot, getTelegramConfig } from './telegramBot.js';
 import { v4 as uuidv4 } from 'uuid'; // we need to install uuid
 
@@ -42,10 +43,80 @@ const getNextId = async (Model) => {
     return highest && highest.id ? highest.id + 1 : 1;
 };
 
+// Simple in-memory per-token rate limiter against accidental chat spam
+const chatRateLimit = new Map();
+const isChatRateLimited = (key, maxPerWindow = 10, windowMs = 15000) => {
+    const now = Date.now();
+    const list = (chatRateLimit.get(key) || []).filter((ts) => now - ts < windowMs);
+    if (list.length >= maxPerWindow) {
+        chatRateLimit.set(key, list);
+        return true;
+    }
+    list.push(now);
+    chatRateLimit.set(key, list);
+    return false;
+};
+
+// Saves a Telegram admin Reply straight into the matching website customer chat
+const handleTelegramAdminChatReply = async ({ telegramChatId, replyToMessageId, replyToText, adminName, text }) => {
+    try {
+        let sessionId = null;
+
+        // 1. Exact lookup via stored Telegram message_id mapping
+        const matchedMsg = await ChatMessage.findOne({
+            telegram_refs: {
+                $elemMatch: {
+                    chat_id: String(telegramChatId),
+                    message_id: Number(replyToMessageId)
+                }
+            }
+        }).select('session_id').lean();
+
+        if (matchedMsg?.session_id) {
+            sessionId = matchedMsg.session_id;
+        } else if (replyToText) {
+            // 2. Fallback: extract Chat #ID from replied notification caption/text
+            const m = replyToText.match(/Chat\s*#(\d+)/i);
+            if (m) sessionId = Number(m[1]);
+        }
+
+        if (!sessionId) return { matched: false };
+
+        const session = await ChatSession.findOne({ id: sessionId });
+        if (!session) return { matched: false };
+
+        const msgId = await getNextId(ChatMessage);
+        const msg = new ChatMessage({
+            id: msgId,
+            session_id: session.id,
+            sender: 'admin',
+            admin_name: String(adminName || 'Admin').slice(0, 80),
+            admin_source: 'telegram',
+            text: String(text || '').slice(0, 2000),
+            created_at: new Date()
+        });
+        await msg.save();
+
+        session.last_message_text = msg.text.slice(0, 240);
+        session.last_message_sender = 'admin';
+        session.last_message_at = msg.created_at;
+        session.unread_customer = (session.unread_customer || 0) + 1;
+        session.unread_admin = 0;
+        session.status = 'open';
+        await session.save();
+
+        return { matched: true, sessionId: session.id, messageId: msg.id };
+    } catch (error) {
+        console.error('Telegram admin reply error:', error);
+        return { matched: false };
+    }
+};
+
 const telegramBot = createTelegramBot({
     ...getTelegramConfig(),
     AdminModel: TelegramAdmin,
-    getNextId
+    getNextId,
+    onAdminChatReply: handleTelegramAdminChatReply
 });
 
 // ==================== USER ROUTES ====================
@@ -514,6 +585,344 @@ app.get('/api/orders', async (req, res) => {
     try {
         const orders = await Order.find().sort({ created_at: -1 });
         res.json(orders);
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// ==================== LIVE CHAT & TELEGRAM WEBHOOK ROUTES ====================
+
+// Customer sends a message (creates a new session automatically if no valid sessionToken is sent)
+app.post('/api/chats/messages', async (req, res) => {
+    try {
+        const {
+            sessionToken,
+            customerName,
+            customerPhone,
+            customerTelegram,
+            pageUrl,
+            text,
+            product
+        } = req.body || {};
+
+        const cleanText = String(text || '').trim().slice(0, 2000);
+        const cleanProduct = product && product.name
+            ? {
+                id: Number(product.id) || null,
+                name: String(product.name).trim().slice(0, 200),
+                image: typeof product.image === 'string' && product.image.startsWith('http') ? product.image.slice(0, 500) : '',
+                brand: String(product.brand || '').trim().slice(0, 100)
+            }
+            : null;
+
+        if (!cleanText && !cleanProduct) {
+            return res.status(400).json({ error: 'Xabar matni yoki mahsulot kerak.' });
+        }
+
+        const rateKey = sessionToken || req.ip || 'anon';
+        if (isChatRateLimited(rateKey)) {
+            return res.status(429).json({ error: 'Juda tez yozilyapti. Bir necha soniyadan keyin urinib ko\'ring.' });
+        }
+
+        let session = null;
+        if (sessionToken) {
+            session = await ChatSession.findOne({ session_token: String(sessionToken) });
+        }
+
+        if (!session) {
+            const cleanName = String(customerName || '').trim().slice(0, 80);
+            const cleanPhone = String(customerPhone || '').trim().slice(0, 40);
+            const cleanTg = String(customerTelegram || '').trim().slice(0, 80);
+            const sessionId = await getNextId(ChatSession);
+            session = new ChatSession({
+                id: sessionId,
+                session_token: crypto.randomBytes(18).toString('hex'),
+                customer_name: cleanName || 'Mehmon',
+                customer_phone: cleanPhone,
+                customer_telegram: cleanTg,
+                page_url: String(pageUrl || '').slice(0, 200),
+                status: 'open',
+                unread_admin: 0,
+                unread_customer: 0
+            });
+        } else {
+            if (customerName) session.customer_name = String(customerName).trim().slice(0, 80);
+            if (customerPhone) session.customer_phone = String(customerPhone).trim().slice(0, 40);
+            if (customerTelegram) session.customer_telegram = String(customerTelegram).trim().slice(0, 80);
+            if (pageUrl) session.page_url = String(pageUrl).slice(0, 200);
+            session.status = 'open';
+        }
+
+        const finalMsgText = cleanText || (cleanProduct ? `${cleanProduct.name} haqida ma'lumot olmoqchiman` : '');
+        const msgId = await getNextId(ChatMessage);
+        const msg = new ChatMessage({
+            id: msgId,
+            session_id: session.id,
+            sender: 'customer',
+            text: finalMsgText,
+            product: cleanProduct,
+            created_at: new Date()
+        });
+
+        session.last_message_text = cleanProduct
+            ? `[${cleanProduct.name}] ${finalMsgText}`.slice(0, 240)
+            : finalMsgText.slice(0, 240);
+        session.last_message_sender = 'customer';
+        session.last_message_at = msg.created_at;
+        session.unread_admin = (session.unread_admin || 0) + 1;
+        await session.save();
+        await msg.save();
+
+        // Forward to Telegram admins and store message_id mappings for seamless 2-way Reply
+        try {
+            const tgResult = await telegramBot.notifyChatMessage(session, msg);
+            if (Array.isArray(tgResult?.refs) && tgResult.refs.length > 0) {
+                msg.telegram_refs = tgResult.refs;
+                await msg.save();
+            }
+        } catch (tgErr) {
+            console.error('Telegram chat forward error:', tgErr.message);
+        }
+
+        res.json({
+            session: {
+                id: session.id,
+                session_token: session.session_token,
+                customer_name: session.customer_name,
+                customer_phone: session.customer_phone,
+                customer_telegram: session.customer_telegram,
+                status: session.status,
+                unread_customer: session.unread_customer
+            },
+            message: {
+                id: msg.id,
+                session_id: msg.session_id,
+                sender: msg.sender,
+                admin_name: msg.admin_name,
+                admin_source: msg.admin_source,
+                text: msg.text,
+                product: msg.product,
+                created_at: msg.created_at
+            }
+        });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// Customer fetches own session + messages (lightweight polling with ?afterId=)
+app.get('/api/chats/session/:token', async (req, res) => {
+    try {
+        const token = String(req.params.token || '').trim();
+        if (!token) return res.status(400).json({ error: 'Token required' });
+
+        const session = await ChatSession.findOne({ session_token: token })
+            .select('-__v')
+            .lean();
+        if (!session) return res.status(404).json({ error: 'Session not found' });
+
+        const afterId = Number(req.query.afterId || 0);
+        const query = { session_id: session.id };
+        if (afterId > 0) query.id = { $gt: afterId };
+
+        const messages = await ChatMessage.find(query)
+            .select('-telegram_refs -__v -_id')
+            .sort({ id: 1 })
+            .lean();
+
+        res.set('Cache-Control', 'no-store');
+        res.json({
+            session: {
+                id: session.id,
+                session_token: session.session_token,
+                customer_name: session.customer_name,
+                customer_phone: session.customer_phone,
+                customer_telegram: session.customer_telegram,
+                status: session.status,
+                unread_customer: session.unread_customer
+            },
+            messages
+        });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+app.post('/api/chats/session/:token/read', async (req, res) => {
+    try {
+        await ChatSession.updateOne(
+            { session_token: String(req.params.token || '') },
+            { $set: { unread_customer: 0 } }
+        );
+        res.json({ ok: true });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// Admin unread count badge
+app.get('/api/chats/unread-count', async (req, res) => {
+    try {
+        const agg = await ChatSession.aggregate([
+            { $match: { unread_admin: { $gt: 0 } } },
+            { $group: { _id: null, total: { $sum: '$unread_admin' }, chats: { $sum: 1 } } }
+        ]);
+        res.set('Cache-Control', 'no-store');
+        res.json({
+            unreadMessages: agg[0]?.total || 0,
+            unreadChats: agg[0]?.chats || 0
+        });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// Admin list all chat sessions
+app.get('/api/chats', async (req, res) => {
+    try {
+        const filter = {};
+        if (req.query.status === 'open' || req.query.status === 'closed') {
+            filter.status = req.query.status;
+        } else if (req.query.status === 'unread') {
+            filter.unread_admin = { $gt: 0 };
+        }
+        const sessions = await ChatSession.find(filter)
+            .select('-session_token -__v -_id')
+            .sort({ last_message_at: -1 })
+            .limit(200)
+            .lean();
+
+        const totalUnread = sessions.reduce((sum, s) => sum + (s.unread_admin || 0), 0);
+        res.set('Cache-Control', 'no-store');
+        res.json({ sessions, totalUnread });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// Admin gets messages for one chat (clears unread_admin)
+app.get('/api/chats/:id/messages', async (req, res) => {
+    try {
+        const sessionId = Number(req.params.id);
+        const session = await ChatSession.findOne({ id: sessionId })
+            .select('-session_token -__v -_id')
+            .lean();
+        if (!session) return res.status(404).json({ error: 'Chat not found' });
+
+        if (session.unread_admin > 0) {
+            await ChatSession.updateOne({ id: sessionId }, { $set: { unread_admin: 0 } });
+            session.unread_admin = 0;
+        }
+
+        const messages = await ChatMessage.find({ session_id: sessionId })
+            .select('-telegram_refs -__v -_id')
+            .sort({ id: 1 })
+            .lean();
+
+        res.set('Cache-Control', 'no-store');
+        res.json({ session, messages });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// Admin replies from Web Admin Panel
+app.post('/api/chats/:id/reply', async (req, res) => {
+    try {
+        const sessionId = Number(req.params.id);
+        const { adminName, text } = req.body || {};
+        const cleanText = String(text || '').trim().slice(0, 2000);
+        if (!cleanText) return res.status(400).json({ error: 'Javob matni bo\'sh bo\'lishi mumkin emas.' });
+
+        const session = await ChatSession.findOne({ id: sessionId });
+        if (!session) return res.status(404).json({ error: 'Chat topilmadi.' });
+
+        const msgId = await getNextId(ChatMessage);
+        const msg = new ChatMessage({
+            id: msgId,
+            session_id: session.id,
+            sender: 'admin',
+            admin_name: String(adminName || 'Admin').slice(0, 80),
+            admin_source: 'web',
+            text: cleanText,
+            created_at: new Date()
+        });
+        await msg.save();
+
+        session.last_message_text = cleanText.slice(0, 240);
+        session.last_message_sender = 'admin';
+        session.last_message_at = msg.created_at;
+        session.unread_customer = (session.unread_customer || 0) + 1;
+        session.unread_admin = 0;
+        session.status = 'open';
+        await session.save();
+
+        // Notify Telegram admins so no one accidentally double-replies
+        try {
+            await telegramBot.notifyAdminWebReply(session, msg.admin_name, cleanText);
+        } catch (err) {
+            console.warn('Telegram web-reply sync warning:', err.message);
+        }
+
+        res.json({
+            message: {
+                id: msg.id,
+                session_id: msg.session_id,
+                sender: msg.sender,
+                admin_name: msg.admin_name,
+                admin_source: msg.admin_source,
+                text: msg.text,
+                product: msg.product,
+                created_at: msg.created_at
+            }
+        });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// Admin updates chat status (open / closed)
+app.patch('/api/chats/:id/status', async (req, res) => {
+    try {
+        const sessionId = Number(req.params.id);
+        const status = req.body?.status === 'closed' ? 'closed' : 'open';
+        const session = await ChatSession.findOneAndUpdate(
+            { id: sessionId },
+            { $set: { status, ...(status === 'closed' ? { unread_admin: 0 } : {}) } },
+            { new: true }
+        ).select('-session_token -__v -_id').lean();
+
+        if (!session) return res.status(404).json({ error: 'Chat not found' });
+        res.json({ session });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// Telegram Webhook receiver (enables 24/7 two-way Telegram replies on Vercel Serverless)
+app.post('/api/telegram/webhook', async (req, res) => {
+    try {
+        await telegramBot.handleWebhookUpdate(req.body);
+    } catch (error) {
+        console.error('Telegram webhook handling error:', error.message);
+    }
+    res.status(200).json({ ok: true });
+});
+
+app.get('/api/telegram/webhook-info', async (req, res) => {
+    try {
+        const info = await telegramBot.getWebhookInfo();
+        res.json(info);
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+app.post('/api/telegram/setup-webhook', async (req, res) => {
+    try {
+        const baseUrl = req.body?.url || `https://${req.get('host')}/api/telegram/webhook`;
+        const result = await telegramBot.setWebhook(baseUrl);
+        res.json({ url: baseUrl, result });
     } catch (error) {
         res.status(500).json({ error: error.message });
     }

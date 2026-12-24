@@ -18,6 +18,7 @@ const Login = lazy(() => import('./components/Login'));
 const About = lazy(() => import('./components/About'));
 const Contact = lazy(() => import('./components/Contact'));
 const AdminPanel = lazy(() => import('./components/AdminPanel'));
+const ChatWidget = lazy(() => import('./components/ChatWidget'));
 
 const buildReviewSummaries = (reviewList) => {
   const summaryMap = new Map();
@@ -674,6 +675,12 @@ function AppContent() {
       </Suspense>
 
       <Footer categories={categories} />
+
+      {location.pathname !== '/admin' && (
+        <Suspense fallback={null}>
+          <ChatWidget products={productsWithReviews} currentUser={currentUser} />
+        </Suspense>
+      )}
     </div>
   );
 }

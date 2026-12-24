@@ -570,3 +570,47 @@ export const updateProductDiscount = async (productId, discount) => {
     const res = await api.put(`/products/${productId}`, { discount });
     return convertProductToCamelCase(res.data);
 };
+
+// ==================== LIVE CHAT API ====================
+
+export const sendCustomerChatMessage = async (payload) => {
+    const res = await api.post('/chats/messages', payload);
+    return res.data;
+};
+
+export const getCustomerChatSession = async (token, afterId = 0) => {
+    const qs = afterId > 0 ? `?afterId=${afterId}` : '';
+    const res = await api.get(`/chats/session/${token}${qs}`);
+    return res.data;
+};
+
+export const markCustomerChatRead = async (token) => {
+    const res = await api.post(`/chats/session/${token}/read`);
+    return res.data;
+};
+
+export const getAdminChats = async (status = '') => {
+    const qs = status && status !== 'all' ? `?status=${encodeURIComponent(status)}` : '';
+    const res = await api.get(`/chats${qs}`);
+    return res.data;
+};
+
+export const getAdminChatMessages = async (sessionId) => {
+    const res = await api.get(`/chats/${sessionId}/messages`);
+    return res.data;
+};
+
+export const sendAdminChatReply = async (sessionId, { adminName, text }) => {
+    const res = await api.post(`/chats/${sessionId}/reply`, { adminName, text });
+    return res.data;
+};
+
+export const updateChatStatus = async (sessionId, status) => {
+    const res = await api.patch(`/chats/${sessionId}/status`, { status });
+    return res.data;
+};
+
+export const getAdminChatsUnread = async () => {
+    const res = await api.get('/chats/unread-count');
+    return res.data;
+};

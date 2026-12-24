@@ -115,6 +115,47 @@ const MediaAssetSchema = new mongoose.Schema({
     updated_at: { type: Date, default: Date.now }
 });
 
+// Live Customer Support Chat schemas
+const ChatProductSnapshotSchema = new mongoose.Schema({
+    id: Number,
+    name: String,
+    image: String,
+    brand: String
+}, { _id: false });
+
+const TelegramRefSchema = new mongoose.Schema({
+    chat_id: String,
+    message_id: Number
+}, { _id: false });
+
+const ChatSessionSchema = new mongoose.Schema({
+    id: { type: Number, required: true, unique: true },
+    session_token: { type: String, required: true, unique: true, index: true },
+    customer_name: { type: String, default: 'Mehmon' },
+    customer_phone: { type: String, default: '' },
+    customer_telegram: { type: String, default: '' },
+    page_url: { type: String, default: '' },
+    status: { type: String, default: 'open', enum: ['open', 'closed'] },
+    unread_admin: { type: Number, default: 0 },
+    unread_customer: { type: Number, default: 0 },
+    last_message_text: { type: String, default: '' },
+    last_message_sender: { type: String, default: 'customer' },
+    last_message_at: { type: Date, default: Date.now },
+    created_at: { type: Date, default: Date.now }
+});
+
+const ChatMessageSchema = new mongoose.Schema({
+    id: { type: Number, required: true, unique: true },
+    session_id: { type: Number, required: true, index: true },
+    sender: { type: String, required: true, enum: ['customer', 'admin'] },
+    admin_name: { type: String, default: '' },
+    admin_source: { type: String, default: '' }, // 'web' | 'telegram'
+    text: { type: String, default: '' },
+    product: { type: ChatProductSnapshotSchema, default: null },
+    telegram_refs: { type: [TelegramRefSchema], default: [] },
+    created_at: { type: Date, default: Date.now }
+});
+
 // Auto-increment logic for ID fields since we migrated from relational DB where IDs were sequential ints
 // For new inserts, we will manually assign the next ID in controllers, or use a pre-save hook.
 // To keep it simple, we'll assign the highest id + 1 in controllers when inserting new documents.
@@ -128,3 +169,5 @@ export const VisitStat = mongoose.model('visit_stats', VisitStatSchema);
 export const Order = mongoose.model('orders', OrderSchema);
 export const TelegramAdmin = mongoose.model('telegram_admins', TelegramAdminSchema);
 export const MediaAsset = mongoose.model('media_assets', MediaAssetSchema);
+export const ChatSession = mongoose.model('chat_sessions', ChatSessionSchema);
+export const ChatMessage = mongoose.model('chat_messages', ChatMessageSchema);

@@ -1,7 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import ProductEditModal from './ProductEditModal';
+import AdminChatsTab from './AdminChatsTab';
 import { useLanguage } from '../i18n/LanguageContext';
-import { uploadImage } from '../api/supabaseApi';
+import { getAdminChatsUnread, uploadImage } from '../api/supabaseApi';
 import { confirmDialog } from '../utils/toastUtils';
 import { toast } from 'react-toastify';
 
@@ -31,6 +32,7 @@ const AdminPanel = ({
 }) => {
     const { t, language } = useLanguage();
     const [activeTab, setActiveTab] = useState('users');
+    const [chatUnreadCount, setChatUnreadCount] = useState(0);
     const [passwordData, setPasswordData] = useState({ userId: null, newPassword: '' });
     const [isPasswordChanging, setIsPasswordChanging] = useState(false);
 
@@ -444,12 +446,13 @@ const AdminPanel = ({
     // Har bir rol uchun ruxsat berilgan tablar
     const allowedTabs = {
         'moderator': ['products', 'categories', 'banners', 'reviews', 'settings'],
-        'admin': ['users', 'products', 'categories', 'banners', 'reviews', 'statistics', 'settings'],
-        'super_admin': ['users', 'products', 'categories', 'banners', 'reviews', 'statistics', 'settings']
+        'admin': ['users', 'chats', 'products', 'categories', 'banners', 'reviews', 'statistics', 'settings'],
+        'super_admin': ['users', 'chats', 'products', 'categories', 'banners', 'reviews', 'statistics', 'settings']
     };
 
     const allTabs = [
         { id: 'users', name: t.admin.users, icon: '👥' },
+        { id: 'chats', name: 'Chatlar', icon: '💭', badge: chatUnreadCount },
         { id: 'products', name: t.admin.products, icon: '📦' },
         { id: 'categories', name: t.admin.categories, icon: '📁' },
         { id: 'banners', name: t.admin.banners, icon: '🎨' },
@@ -457,6 +460,25 @@ const AdminPanel = ({
         { id: 'statistics', name: t.admin.statistics, icon: '📊' },
         { id: 'settings', name: t.admin.settings, icon: '⚙️' },
     ];
+
+    useEffect(() => {
+        if (!['admin', 'super_admin'].includes(userRole)) return undefined;
+        let active = true;
+        const pollUnread = async () => {
+            try {
+                const data = await getAdminChatsUnread();
+                if (active) setChatUnreadCount(data?.unreadMessages || 0);
+            } catch {
+                // ignore
+            }
+        };
+        pollUnread();
+        const timer = setInterval(pollUnread, 12000);
+        return () => {
+            active = false;
+            clearInterval(timer);
+        };
+    }, [userRole]);
 
     // Foydalanuvchi roli uchun ruxsat berilgan tablarni filtrlash
     const tabs = allTabs.filter(tab => allowedTabs[userRole]?.includes(tab.id));
@@ -496,10 +518,20 @@ const AdminPanel = ({
                             >
                                 <span className="text-xl">{tab.icon}</span>
                                 <span>{tab.name}</span>
+                                {tab.badge > 0 && (
+                                    <span className="ml-1 flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 font-mono text-[11px] font-bold leading-5 text-white">
+                                        {tab.badge}
+                                    </span>
+                                )}
                             </button>
                         ))}
                     </div>
                 </div>
+
+                {/* Live Chats Tab (Admin & Super Admin only) */}
+                {activeTab === 'chats' && ['admin', 'super_admin'].includes(userRole) && (
+                    <AdminChatsTab currentUser={currentUser} onUnreadChange={setChatUnreadCount} />
+                )}
 
                 {/* Users Tab */}
                 {activeTab === 'users' && (

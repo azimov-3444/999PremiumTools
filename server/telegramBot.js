@@ -43,11 +43,42 @@ export const formatOrderMessage = (order = {}) => {
     ].filter(Boolean).join('\n');
 };
 
-export const createTelegramBot = ({ token, ownerIds = [], envAdminIds = [], AdminModel, getNextId }) => {
+export const formatChatNotification = (session = {}, message = {}) => {
+    const tgLine = session.customer_telegram
+        ? `\nTelegram: ${escapeHtml(session.customer_telegram)}`
+        : '';
+    const phoneLine = session.customer_phone
+        ? `\nTelefon: ${escapeHtml(session.customer_phone)}`
+        : '';
+    const productLine = message.product?.name
+        ? `\n\n<b>🔧 Uskuna:</b> ${escapeHtml(message.product.name)}${message.product.brand ? ` (${escapeHtml(message.product.brand)})` : ''}`
+        : '';
+    const pageLine = session.page_url
+        ? `\n<i>Sahifa: ${escapeHtml(session.page_url)}</i>`
+        : '';
+    const textLine = message.text
+        ? `\n\n<b>💬 Savol:</b>\n${escapeHtml(message.text)}`
+        : '';
+
+    return [
+        `<b>💬 Yangi chat xabari • Chat #${session.id}</b>`,
+        '',
+        `<b>Mijoz:</b> ${escapeHtml(session.customer_name || 'Mehmon')}${phoneLine}${tgLine}${productLine}${textLine}${pageLine}`,
+        '',
+        '<i>↩️ Javob berish uchun aynan shu xabarga Reply qiling.</i>'
+    ].join('\n');
+};
+
+export const createTelegramBot = ({ token, ownerIds = [], envAdminIds = [], AdminModel, getNextId, onAdminChatReply = null }) => {
     if (!token) {
         console.warn('Telegram bot token is not configured. Order notifications will be skipped.');
         return {
             notifyOrder: async () => ({ sent: 0, skipped: true }),
+            notifyChatMessage: async () => ({ sent: 0, refs: [], skipped: true }),
+            notifyAdminWebReply: async () => ({ sent: 0, skipped: true }),
+            handleWebhookUpdate: async () => ({ handled: false }),
+            setWebhook: async () => ({ ok: false }),
+            getWebhookInfo: async () => ({ ok: false }),
             start: () => {}
         };
     }
@@ -294,6 +325,52 @@ export const createTelegramBot = ({ token, ownerIds = [], envAdminIds = [], Admi
         await sendMessage(chatId, "Noma'lum buyruq. Quyidagi menyu tugmalaridan foydalaning:", { reply_markup: adminKeyboard });
     };
 
+    const sendPhoto = async (chatId, photoUrl, caption, extra = {}) => request('sendPhoto', {
+        chat_id: chatId,
+        photo: photoUrl,
+        caption: caption.length > 1020 ? `${caption.slice(0, 1015)}...` : caption,
+        parse_mode: 'HTML',
+        ...extra
+    });
+
+    const handleIncomingMessage = async (message) => {
+        if (!message) return;
+        const chatId = String(message.chat.id);
+        const text = (message.text || message.caption || '').trim();
+
+        // Check if this is an admin replying directly to a customer chat notification!
+        if (message.reply_to_message && text && !text.startsWith('/') && onAdminChatReply) {
+            if (await isAdmin(chatId)) {
+                const replyToId = message.reply_to_message.message_id;
+                const replyText = message.reply_to_message.text || message.reply_to_message.caption || '';
+                const adminName = [message.from?.first_name, message.from?.last_name].filter(Boolean).join(' ')
+                    || message.from?.username
+                    || 'Admin';
+
+                const result = await onAdminChatReply({
+                    telegramChatId: chatId,
+                    replyToMessageId: replyToId,
+                    replyToText: replyText,
+                    adminName,
+                    text
+                });
+
+                if (result?.matched) {
+                    await sendMessage(
+                        chatId,
+                        `✅ <b>Javob mijozga yuborildi!</b> (Chat #${result.sessionId})`,
+                        { reply_to_message_id: message.message_id }
+                    );
+                    return;
+                }
+            }
+        }
+
+        if (message.text) {
+            await handleCommand(message);
+        }
+    };
+
     const poll = async () => {
         if (polling) return;
         polling = true;
@@ -315,8 +392,8 @@ export const createTelegramBot = ({ token, ownerIds = [], envAdminIds = [], Admi
 
                 for (const update of response.result || []) {
                     offset = update.update_id + 1;
-                    if (update.message?.text) {
-                        await handleCommand(update.message);
+                    if (update.message) {
+                        await handleIncomingMessage(update.message);
                     }
                 }
             } catch (error) {
@@ -348,6 +425,77 @@ export const createTelegramBot = ({ token, ownerIds = [], envAdminIds = [], Admi
 
             return { sent, skipped: adminIds.length === 0 };
         },
+        notifyChatMessage: async (session, message) => {
+            const adminIds = await getAllAdminIds();
+            const caption = formatChatNotification(session, message);
+            const refs = [];
+            let sent = 0;
+            const photoUrl = message.product?.image && message.product.image.startsWith('http')
+                ? message.product.image
+                : '';
+
+            for (const chatId of adminIds) {
+                try {
+                    let res;
+                    if (photoUrl) {
+                        try {
+                            res = await sendPhoto(chatId, photoUrl, caption);
+                        } catch {
+                            res = await sendMessage(chatId, caption);
+                        }
+                    } else {
+                        res = await sendMessage(chatId, caption);
+                    }
+
+                    if (res?.result?.message_id) {
+                        refs.push({ chat_id: String(chatId), message_id: res.result.message_id });
+                    }
+                    sent += 1;
+                } catch (error) {
+                    console.error(`Failed to notify Telegram admin ${chatId} about chat #${session.id}:`, error.message);
+                }
+            }
+
+            return { sent, refs, skipped: adminIds.length === 0 };
+        },
+        notifyAdminWebReply: async (session, adminName, text) => {
+            const adminIds = await getAllAdminIds();
+            const note = [
+                `<b>📤 Admin javob berdi (Saytdan) • Chat #${session.id}</b>`,
+                `<b>Admin:</b> ${escapeHtml(adminName || 'Admin')}`,
+                `<b>Mijoz:</b> ${escapeHtml(session.customer_name || 'Mehmon')}`,
+                '',
+                escapeHtml(text)
+            ].join('\n');
+
+            let sent = 0;
+            for (const chatId of adminIds) {
+                try {
+                    await sendMessage(chatId, note);
+                    sent += 1;
+                } catch {
+                    // non-fatal
+                }
+            }
+            return { sent };
+        },
+        handleWebhookUpdate: async (update) => {
+            if (update?.message) {
+                await handleIncomingMessage(update.message);
+                return { handled: true };
+            }
+            return { handled: false };
+        },
+        setWebhook: async (url, secretToken) => {
+            const payload = {
+                url,
+                allowed_updates: ['message'],
+                drop_pending_updates: false
+            };
+            if (secretToken) payload.secret_token = secretToken;
+            return request('setWebhook', payload);
+        },
+        getWebhookInfo: async () => request('getWebhookInfo', {}),
         start: () => {
             poll();
         }
