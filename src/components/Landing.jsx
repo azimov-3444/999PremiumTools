@@ -36,13 +36,33 @@ const Landing = ({
   const [activeBanner, setActiveBanner] = useState(0);
   const pageRef = useRef(null);
 
-  const localizedName = (item) =>
-    item?.[`name${language === 'uz' ? 'Uz' : language === 'ru' ? 'Ru' : 'En'}`] || item?.name || '';
+  const localizedField = (item, base) =>
+    item?.[`${base}${language === 'uz' ? 'Uz' : language === 'ru' ? 'Ru' : 'En'}`] || item?.[base] || '';
+
+  const localizedName = (item) => localizedField(item, 'name');
 
   const bannerItems = useMemo(
     () => carouselItems.filter((item) => item.image),
     [carouselItems]
   );
+
+  const currentBanner = bannerItems[activeBanner] || null;
+  const heroTitleText = localizedField(currentBanner, 'title') || t.landing.heroTitle;
+  const heroSubtitleText = localizedField(currentBanner, 'description') || t.landing.heroSubtitle;
+  const heroButtonText = localizedField(currentBanner, 'buttonText') || t.landing.exploreCatalog;
+  const heroButtonLink = currentBanner?.link || '';
+
+  const handleHeroCta = () => {
+    if (!heroButtonLink) {
+      onNavigate('catalog');
+      return;
+    }
+    if (/^https?:\/\//i.test(heroButtonLink)) {
+      window.open(heroButtonLink, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    onNavigate(heroButtonLink.replace(/^\/+/, ''));
+  };
 
   // Surface real featured / best-selling equipment right on the landing page
   const showcaseProducts = useMemo(() => {
@@ -224,21 +244,21 @@ const Landing = ({
               </div>
 
               <h1 className="hero-stagger text-balance mt-5 text-3xl font-extrabold leading-[1.08] tracking-tight text-white sm:text-5xl lg:text-[3.75rem]">
-                {t.landing.heroTitle}
+                {heroTitleText}
               </h1>
 
               <p className="hero-stagger mt-4 max-w-xl text-sm leading-6 text-white/75 sm:mt-6 sm:text-lg sm:leading-8">
-                {t.landing.heroSubtitle}
+                {heroSubtitleText}
               </p>
 
               <div className="hero-stagger mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
                 <Button
                   variant="primary"
                   size="lg"
-                  onClick={() => onNavigate('catalog')}
+                  onClick={handleHeroCta}
                   className="w-full sm:w-auto"
                 >
-                  <span>{t.landing.exploreCatalog}</span>
+                  <span>{heroButtonText}</span>
                   <ArrowRight className="size-4" />
                 </Button>
                 <Button

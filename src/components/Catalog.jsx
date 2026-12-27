@@ -1,8 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { ChevronDown, Search, SlidersHorizontal, Sparkles, X } from 'lucide-react';
+import { ChevronDown, Percent, Search, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import SEO from './SEO';
 import ProductCard from './ProductCard';
+import ProductModal from './ProductModal';
 import { useLanguage } from '../i18n/LanguageContext';
 import { Button, EmptyState, ProductCardSkeleton } from './ui/Primitives';
 import { cn } from '../utils/cn';
@@ -16,58 +17,92 @@ const Catalog = ({
   favourites,
 }) => {
   const { t, language } = useLanguage();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [selectedCategory, setSelectedCategory] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [showFeatured, setShowFeatured] = useState(false);
+  const [showDiscounted, setShowDiscounted] = useState(false);
   const [visibleCount, setVisibleCount] = useState(12);
-  const [randomizedProducts, setRandomizedProducts] = useState([]);
+  const [deepLinkProductId, setDeepLinkProductId] = useState(null);
 
   useEffect(() => {
     setVisibleCount(12);
-  }, [selectedCategory, searchQuery, showFeatured]);
-
-  useEffect(() => {
-    if (products && products.length > 0) {
-      const shuffled = [...products].sort(() => Math.random() - 0.5);
-      setRandomizedProducts(shuffled);
-    }
-  }, [products]);
+  }, [selectedCategory, searchQuery, showFeatured, showDiscounted]);
 
   useEffect(() => {
     const categoryId = searchParams.get('category');
     if (categoryId) {
-      setSelectedCategory(parseInt(categoryId, 10));
+      const parsed = parseInt(categoryId, 10);
+      setSelectedCategory(Number.isNaN(parsed) ? null : parsed);
+    }
+
+    const discountParam = searchParams.get('discount');
+    if (discountParam === 'true' || discountParam === '1') {
+      setShowDiscounted(true);
+    }
+
+    const productIdParam = searchParams.get('productId');
+    if (productIdParam) {
+      const parsedId = parseInt(productIdParam, 10);
+      if (!Number.isNaN(parsedId)) {
+        setDeepLinkProductId(parsedId);
+      }
+    } else {
+      setDeepLinkProductId(null);
     }
   }, [searchParams]);
+
+  const deepLinkProduct = useMemo(() => {
+    if (!deepLinkProductId) return null;
+    return products.find((p) => Number(p.id) === Number(deepLinkProductId)) || null;
+  }, [deepLinkProductId, products]);
+
+  const closeDeepLinkModal = () => {
+    setDeepLinkProductId(null);
+    if (searchParams.has('productId')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('productId');
+      setSearchParams(next, { replace: true });
+    }
+  };
+
+  // Deterministic order so cards never jump when review summaries or edits update
+  const orderedProducts = useMemo(() => {
+    return [...products].sort((a, b) => {
+      const aStock = a.inStock !== false ? 1 : 0;
+      const bStock = b.inStock !== false ? 1 : 0;
+      if (bStock !== aStock) return bStock - aStock;
+      const aPriority = (a.bestSeller ? 2 : 0) + (a.featured ? 1 : 0);
+      const bPriority = (b.bestSeller ? 2 : 0) + (b.featured ? 1 : 0);
+      if (bPriority !== aPriority) return bPriority - aPriority;
+      return Number(a.id || 0) - Number(b.id || 0);
+    });
+  }, [products]);
 
   const getCategoryLabel = (category) =>
     category?.[`name${language === 'uz' ? 'Uz' : language === 'ru' ? 'Ru' : 'En'}`] ||
     category?.name ||
     '';
 
-  const filteredProducts = (randomizedProducts.length > 0 ? randomizedProducts : products).filter(
-    (product) => {
-      if (selectedCategory && product.categoryId !== selectedCategory) return false;
-      if (searchQuery) {
-        const query = searchQuery.toLowerCase();
-        const matchName =
-          product[`name${language === 'uz' ? 'Uz' : language === 'ru' ? 'Ru' : 'En'}`]
-            ?.toLowerCase()
-            .includes(query) || product.name.toLowerCase().includes(query);
-        const matchDescription =
-          product[`description${language === 'uz' ? 'Uz' : language === 'ru' ? 'Ru' : 'En'}`]
-            ?.toLowerCase()
-            .includes(query) || product.description?.toLowerCase().includes(query);
-        const matchMaterial = product.material?.toLowerCase().includes(query);
-        if (!matchName && !matchDescription && !matchMaterial) return false;
-      }
-      const productIdParam = searchParams.get('productId');
-      if (productIdParam && product.id !== parseInt(productIdParam, 10)) return false;
-
-      return true;
+  const filteredProducts = orderedProducts.filter((product) => {
+    if (selectedCategory && Number(product.categoryId) !== Number(selectedCategory)) return false;
+    if (showDiscounted && !(Number(product.discount) > 0)) return false;
+    if (searchQuery) {
+      const query = searchQuery.toLowerCase();
+      const matchName =
+        product[`name${language === 'uz' ? 'Uz' : language === 'ru' ? 'Ru' : 'En'}`]
+          ?.toLowerCase()
+          .includes(query) || product.name?.toLowerCase().includes(query);
+      const matchDescription =
+        product[`description${language === 'uz' ? 'Uz' : language === 'ru' ? 'Ru' : 'En'}`]
+          ?.toLowerCase()
+          .includes(query) || product.description?.toLowerCase().includes(query);
+      const matchMaterial = product.material?.toLowerCase().includes(query);
+      if (!matchName && !matchDescription && !matchMaterial) return false;
     }
-  );
+
+    return true;
+  });
 
   const sortedProducts = showFeatured
     ? [...filteredProducts].sort((a, b) => {
@@ -89,6 +124,10 @@ const Catalog = ({
     setSearchQuery('');
     setSelectedCategory(null);
     setShowFeatured(false);
+    setShowDiscounted(false);
+    if (searchParams.has('discount') || searchParams.has('category') || searchParams.has('productId')) {
+      setSearchParams({}, { replace: true });
+    }
   };
 
   return (
@@ -157,6 +196,20 @@ const Catalog = ({
 
             <button
               type="button"
+              onClick={() => setShowDiscounted((v) => !v)}
+              className={cn(
+                'inline-flex h-9 flex-shrink-0 items-center gap-1.5 rounded-full border px-3.5 text-xs font-semibold transition-all',
+                showDiscounted
+                  ? 'border-primary bg-primary-container text-primary-on-container'
+                  : 'border-outline-variant bg-surface-lowest text-ink-muted'
+              )}
+            >
+              <Percent className="size-3.5" />
+              <span>{t.catalog.discounted}</span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setSelectedCategory(null)}
               className={cn(
                 'inline-flex h-9 flex-shrink-0 items-center rounded-full border px-4 text-xs font-semibold transition-all',
@@ -198,13 +251,13 @@ const Catalog = ({
                   <SlidersHorizontal className="size-4 text-primary" />
                   <span>{t.catalog.categories}</span>
                 </h2>
-                {(selectedCategory !== null || showFeatured || searchQuery) && (
+                {(selectedCategory !== null || showFeatured || showDiscounted || searchQuery) && (
                   <button
                     type="button"
                     onClick={resetFilters}
                     className="text-xs font-semibold text-primary hover:underline"
                   >
-                    Tozalash
+                    {t.catalog.clearFilters}
                   </button>
                 )}
               </div>
@@ -239,7 +292,7 @@ const Catalog = ({
                 ))}
               </div>
 
-              <div className="border-t border-outline-variant pt-4">
+              <div className="flex flex-col gap-2 border-t border-outline-variant pt-4">
                 <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl bg-surface-low px-3.5 py-3 transition hover:bg-surface-container">
                   <span className="flex items-center gap-2 text-sm font-semibold text-ink">
                     <Sparkles className="size-4 text-gold" />
@@ -249,6 +302,19 @@ const Catalog = ({
                     type="checkbox"
                     checked={showFeatured}
                     onChange={(e) => setShowFeatured(e.target.checked)}
+                    className="size-4 rounded border-outline accent-primary"
+                  />
+                </label>
+
+                <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl bg-surface-low px-3.5 py-3 transition hover:bg-surface-container">
+                  <span className="flex items-center gap-2 text-sm font-semibold text-ink">
+                    <Percent className="size-4 text-primary" />
+                    {t.catalog.discounted}
+                  </span>
+                  <input
+                    type="checkbox"
+                    checked={showDiscounted}
+                    onChange={(e) => setShowDiscounted(e.target.checked)}
                     className="size-4 rounded border-outline accent-primary"
                   />
                 </label>
@@ -296,13 +362,23 @@ const Catalog = ({
                 icon={Search}
                 title={t.catalog.noProducts}
                 description={t.catalog.tryAdjusting}
-                actionLabel="Filtrlarni tozalash"
+                actionLabel={t.catalog.resetFilters}
                 onAction={resetFilters}
               />
             )}
           </div>
         </div>
       </div>
+
+      {deepLinkProduct && (
+        <ProductModal
+          product={deepLinkProduct}
+          onClose={closeDeepLinkModal}
+          onAddToCart={onAddToCart}
+          onToggleFavourite={onToggleFavourite}
+          isFavourite={favourites.includes(deepLinkProduct.id)}
+        />
+      )}
     </main>
   );
 };

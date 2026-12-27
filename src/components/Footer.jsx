@@ -32,8 +32,7 @@ const Footer = ({ categories = [] }) => {
               </div>
             </div>
             <p className="max-w-xs text-sm leading-6 text-white/65">
-              Professional zargarlik uskunalari va asboblari. Eng sifatli mahsulotlar va ishonchli
-              servis.
+              {t.footer.tagline}
             </p>
             <div className="flex gap-2.5 pt-1">
               <a
@@ -158,10 +157,10 @@ const Footer = ({ categories = [] }) => {
           </p>
           <div className="flex flex-wrap items-center gap-6">
             <Link to="/privacy" className="transition hover:text-white">
-              Maxfiylik Siyosati
+              {t.footer.privacy}
             </Link>
             <Link to="/terms" className="transition hover:text-white">
-              Foydalanish Shartlari
+              {t.footer.terms}
             </Link>
           </div>
         </div>

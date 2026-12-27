@@ -1,9 +1,8 @@
-import { lazy, Suspense, useState, useEffect, useMemo } from 'react';
+import { lazy, Suspense, useState, useEffect, useMemo, useRef } from 'react';
 import { BrowserRouter as Router, Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import { App as CapApp } from '@capacitor/app';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import * as api from './api/supabaseApi';
-import { hashPassword } from './utils/passwordUtils';
 import { readCache, writeCache } from './utils/dataCache';
 import Navbar from './components/Navbar';
 import Footer from './components/Footer';
@@ -19,6 +18,8 @@ const About = lazy(() => import('./components/About'));
 const Contact = lazy(() => import('./components/Contact'));
 const AdminPanel = lazy(() => import('./components/AdminPanel'));
 const ChatWidget = lazy(() => import('./components/ChatWidget'));
+const LegalPage = lazy(() => import('./components/LegalPage'));
+const NotFound = lazy(() => import('./components/NotFound'));
 
 const buildReviewSummaries = (reviewList) => {
   const summaryMap = new Map();
@@ -61,6 +62,27 @@ function AppContent() {
   const [categoriesLoading, setCategoriesLoading] = useState(() => !(readCache('categories')?.length));
   const [productsLoading, setProductsLoading] = useState(() => !(readCache('products')?.length));
   const [adminDataLoaded, setAdminDataLoaded] = useState(false);
+  const lastTrackedPathRef = useRef('');
+
+  // Track page visits (skip admin panel, deduplicate React StrictMode double-effect)
+  useEffect(() => {
+    const path = location.pathname;
+    if (path.startsWith('/admin')) return;
+    if (lastTrackedPathRef.current === path) return;
+    lastTrackedPathRef.current = path;
+
+    try {
+      const storageKey = '999pt_visit_session_id';
+      let sessionId = sessionStorage.getItem(storageKey);
+      if (!sessionId) {
+        sessionId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+        sessionStorage.setItem(storageKey, sessionId);
+      }
+      api.trackVisit(sessionId, path);
+    } catch {
+      // ignore storage / tracking errors
+    }
+  }, [location.pathname]);
 
   // Load data from Supabase on mount
   useEffect(() => {
@@ -202,7 +224,7 @@ function AppContent() {
     }
   };
 
-  // Handle login/register
+  // Handle login/register (bcrypt hashing happens on the backend)
   const handleLogin = async (formData, isRegister) => {
     try {
       if (isRegister) {
@@ -210,7 +232,7 @@ function AppContent() {
           email: formData.email,
           firstName: formData.firstName,
           lastName: formData.lastName,
-          password: hashPassword(formData.password)
+          password: formData.password
         });
 
         setCurrentUser(newUser);
@@ -219,7 +241,7 @@ function AppContent() {
         navigate('/');
         return true;
       } else {
-        const user = await api.loginUser(formData.email, hashPassword(formData.password));
+        const user = await api.loginUser(formData.email, formData.password);
         setCurrentUser(user);
         setAdminDataLoaded(false);
         localStorage.setItem('currentUser', JSON.stringify(user));
@@ -242,6 +264,7 @@ function AppContent() {
       pageViews: []
     });
     setAdminDataLoaded(false);
+    api.clearAuthToken();
     localStorage.removeItem('currentUser');
     navigate('/');
   };
@@ -479,16 +502,16 @@ function AppContent() {
     }
   };
 
-  // Admin: Update password
+  // Admin: Update password (hashed with bcrypt on backend)
   const handleUpdatePassword = async (email, newPassword) => {
     try {
-      const hashedPassword = hashPassword(newPassword);
-      const updatedUser = await api.updateUserPassword(email, hashedPassword);
+      const updatedUser = await api.updateUserPassword(email, newPassword);
 
-      // Update local state if it's the current user
+      // Update local state if it's the current user (preserve existing JWT token)
       if (currentUser && currentUser.email === email) {
-        setCurrentUser(updatedUser);
-        localStorage.setItem('currentUser', JSON.stringify(updatedUser));
+        const merged = { ...updatedUser, token: currentUser.token };
+        setCurrentUser(merged);
+        localStorage.setItem('currentUser', JSON.stringify(merged));
       }
 
       // Update users list
@@ -670,6 +693,21 @@ function AppContent() {
           <Route
             path="/contact"
             element={<Contact />}
+          />
+
+          <Route
+            path="/privacy"
+            element={<LegalPage type="privacy" />}
+          />
+
+          <Route
+            path="/terms"
+            element={<LegalPage type="terms" />}
+          />
+
+          <Route
+            path="*"
+            element={<NotFound />}
           />
         </Routes>
       </Suspense>

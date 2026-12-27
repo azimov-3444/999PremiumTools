@@ -9,7 +9,10 @@ export const en = {
         favorites: "Favorites",
         login: "Login",
         logout: "Logout",
-        adminPanel: "Admin Panel"
+        adminPanel: "Admin Panel",
+        cart: "Cart",
+        cartShort: "Cart",
+        subtitle: "Jewelry equipment"
     },
 
     // Home
@@ -35,7 +38,12 @@ export const en = {
         inFavorites: "In Favorites",
         removeFromFavorites: "Remove",
         discount: "discount",
-        som: "UZS"
+        som: "UZS",
+        addToCart: "Add to cart",
+        addToCartFull: "Add to cart",
+        askInChat: "Ask about this tool in chat",
+        brand: "Brand",
+        unit: "Unit"
     },
 
     // Catalog Page
@@ -48,6 +56,8 @@ export const en = {
         minPrice: "Min price",
         maxPrice: "Max price",
         clearFilters: "Clear",
+        resetFilters: "Reset filters",
+        discounted: "Discounts",
         recommended: "⭐ Recommended",
         productsFound: "products found",
         noProducts: "No products found",
@@ -300,7 +310,110 @@ export const en = {
         address: "Apartment 16, Uchtepa District, Chilanzar 12th Quarter, Building 1, Tashkent, Uzbekistan",
         workTime: "Every day: 09:00 - 19:00",
         weekendTime: "",
-        rights: "All rights reserved"
+        rights: "All rights reserved",
+        tagline: "Professional jewelry equipment and tools. Highest quality products and reliable service.",
+        privacy: "Privacy Policy",
+        terms: "Terms of Use"
+    },
+
+    cart: {
+        title: "Cart",
+        itemsCount: "items",
+        emptyTitle: "Your cart is empty",
+        emptyDesc: "Browse the catalog and add the jewelry tools and equipment you need.",
+        goCatalog: "Go to catalog",
+        unitLabel: "Unit",
+        unitPiece: "pcs",
+        gram: "Grams",
+        summary: "Order summary",
+        selectedItems: "Selected items",
+        placeOrder: "Place order",
+        confirmTitle: "Confirm order",
+        close: "Close",
+        nameLabel: "Your name *",
+        namePlaceholder: "Name",
+        phoneLabel: "Phone number *",
+        telegramLabel: "Telegram username",
+        messageLabel: "What would you like to ask about?",
+        messagePlaceholder: "For example: quality, manufacturer, price, or delivery...",
+        requiredError: "Name and phone number are required.",
+        submitError: "Failed to submit order. Please try again.",
+        submitting: "Submitting...",
+        submit: "Confirm order"
+    },
+
+    chat: {
+        buttonTitle: "999 Support",
+        buttonSub: "Ask a question",
+        headerTitle: "999 Atelier Support",
+        connected: "Specialist online",
+        quickReply: "Fast reply via Telegram",
+        welcomeTitle: "Hello!",
+        welcomeText: "Ask about price, availability, or delivery for any jewelry tool — your message goes straight to our team on Telegram.",
+        pickProduct: "+ Select tool",
+        pickerTitle: "Select tool",
+        pickerPlaceholder: "Example: MH702, polisher, microscope...",
+        select: "Select",
+        noProduct: "No tool found",
+        showMore: "Show more",
+        left: "left",
+        contactTitle: "How can we reach you?",
+        contactDesc: "Your question is sent straight to a specialist on Telegram. The reply appears right here.",
+        nameLabel: "Your name *",
+        namePlaceholder: "Example: John",
+        phoneLabel: "Phone number *",
+        tgLabel: "Telegram username (optional)",
+        back: "Back",
+        continue: "Continue",
+        sending: "Sending...",
+        inputPlaceholder: "Type your question...",
+        attachedLabel: "Attached tool",
+        editing: "Editing message",
+        replyTo: "Reply",
+        deleted: "Message deleted",
+        edited: "edited",
+        contactError: "Please enter your name and phone number (or @telegram).",
+        faq: {
+            price: "What is the price?",
+            stock: "Is it in stock?",
+            delivery: "Delivery?",
+            deliveryText: "What are the delivery terms and cost?",
+            warranty: "Warranty?",
+            payment: "Payment methods?",
+            paymentText: "What payment methods are available?"
+        }
+    },
+
+    legal: {
+        privacy: {
+            title: "Privacy Policy",
+            subtitle: "How we protect your personal information when using 999 Premium Tools.",
+            updated: "Updated: 2026",
+            sections: [
+                { heading: "1. Data we collect", body: "When placing an order or messaging in chat, we receive your name, phone number, Telegram username, and optional message." },
+                { heading: "2. How we use data", body: "Your data is used strictly to confirm orders, arrange delivery, provide consultation, and improve our service." },
+                { heading: "3. Data security", body: "We do not sell or unlawfully share your personal data. User passwords are encrypted using bcrypt." },
+                { heading: "4. Contact", body: "For requests to update or remove your data, contact us at +998 93 595 90 90 or via Telegram." }
+            ]
+        },
+        terms: {
+            title: "Terms of Use",
+            subtitle: "Rules for browsing the catalog and placing order requests at 999 Premium Tools.",
+            updated: "Updated: 2026",
+            sections: [
+                { heading: "1. General terms", body: "This website serves as a catalog of jewelry equipment and professional tools for submitting order inquiries." },
+                { heading: "2. Orders and pricing", body: "Order requests take effect after confirmation by an operator via phone or Telegram. Availability and final price are confirmed with our manager." },
+                { heading: "3. Delivery and warranty", body: "We deliver across Tashkent and all regions of Uzbekistan. Warranty periods and return terms depend on the equipment type." },
+                { heading: "4. Intellectual property", body: "All images, descriptions, designs, and brand assets belong to 999 Premium Tools." }
+            ]
+        }
+    },
+
+    notFound: {
+        title: "Page not found",
+        description: "The page you are looking for may have been moved, deleted, or does not exist.",
+        goHome: "Back to home",
+        goCatalog: "Go to catalog"
     },
 
     // Favourites Page
@@ -362,6 +475,9 @@ export const en = {
         yes: "Yes",
         no: "No",
         deleteConfirm: "Are you sure you want to delete?",
-        optional: "Optional"
+        optional: "Optional",
+        copied: "copied!",
+        copyFailed: "Failed to copy",
+        close: "Close"
     }
 };

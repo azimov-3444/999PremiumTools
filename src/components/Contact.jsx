@@ -5,16 +5,17 @@ import SEO from './SEO';
 import { useLanguage } from '../i18n/LanguageContext';
 
 const CopyButton = ({ value, label }) => {
+  const { t } = useLanguage();
   const [copied, setCopied] = useState(false);
 
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(value);
       setCopied(true);
-      toast.success(`${label} nusxalandi!`);
+      toast.success(`${label} ${t.common.copied}`);
       setTimeout(() => setCopied(false), 1800);
     } catch {
-      toast.error("Nusxalab bo'lmadi");
+      toast.error(t.common.copyFailed);
     }
   };
 

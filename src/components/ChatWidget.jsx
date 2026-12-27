@@ -26,12 +26,12 @@ import {
 const CHAT_TOKEN_KEY = '999pt_chat_session_token';
 const CHAT_PROFILE_KEY = '999pt_chat_customer_profile';
 
-const FAQ_CHIPS = [
-  { id: 'price', label: 'Narxi qancha?', text: (p) => (p ? `${p.name} narxi qancha?` : 'Narxi qancha?') },
-  { id: 'stock', label: 'Sotuvda bormi?', text: (p) => (p ? `${p.name} sotuvda bormi?` : 'Sotuvda bormi?') },
-  { id: 'delivery', label: 'Yetkazib berish?', text: () => 'Yetkazib berish shartlari va narxi qanday?' },
-  { id: 'warranty', label: 'Kafolat bormi?', text: (p) => (p ? `${p.name} uchun kafolat va servis bormi?` : 'Kafolat va servis xizmati bormi?') },
-  { id: 'payment', label: "To'lov turlari?", text: () => "Qanday to'lov turlari mavjud?" },
+const buildFaqChips = (t) => [
+  { id: 'price', label: t.chat.faq.price, text: (p) => (p ? `${p.name} — ${t.chat.faq.price}` : t.chat.faq.price) },
+  { id: 'stock', label: t.chat.faq.stock, text: (p) => (p ? `${p.name} — ${t.chat.faq.stock}` : t.chat.faq.stock) },
+  { id: 'delivery', label: t.chat.faq.delivery, text: () => t.chat.faq.deliveryText },
+  { id: 'warranty', label: t.chat.faq.warranty, text: (p) => (p ? `${p.name} — ${t.chat.faq.warranty}` : t.chat.faq.warranty) },
+  { id: 'payment', label: t.chat.faq.payment, text: () => t.chat.faq.paymentText },
 ];
 
 const formatTime = (iso) => {
@@ -53,7 +53,8 @@ const readStoredProfile = () => {
 };
 
 const ChatWidget = ({ products = [], currentUser = null }) => {
-  const { language } = useLanguage();
+  const { t, language } = useLanguage();
+  const faqChips = useMemo(() => buildFaqChips(t), [t]);
   const [isOpen, setIsOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [pickerQuery, setPickerQuery] = useState('');
@@ -309,7 +310,7 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
     const cleanTg = (profile.telegram || '').trim();
 
     if (!cleanName || (!cleanPhone && !cleanTg)) {
-      toast.error('Ismingiz va telefon raqam (yoki @telegram) kiriting.');
+      toast.error(t.chat.contactError);
       return;
     }
 
@@ -468,10 +469,10 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
           </span>
           <span className="hidden flex-col items-start pr-1 text-left sm:flex">
             <span className="text-xs font-extrabold leading-none tracking-tight text-white">
-              999 Yordam
+              {t.chat.buttonTitle}
             </span>
             <span className="mt-1 text-[10px] font-medium leading-none text-white/65">
-              Savol bering
+              {t.chat.buttonSub}
             </span>
           </span>
 
@@ -512,10 +513,10 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
               </div>
               <div className="min-w-0">
                 <h2 className="truncate text-sm font-extrabold tracking-tight text-white">
-                  999 Atelier Yordam
+                  {t.chat.headerTitle}
                 </h2>
                 <p className="truncate text-[11px] font-medium text-white/65">
-                  {session ? `Chat #${session.id} • Mutaxassis aloqada` : 'Telegram orqali tezkor javob'}
+                  {session ? `Chat #${session.id} • ${t.chat.connected}` : t.chat.quickReply}
                 </p>
               </div>
             </div>
@@ -556,7 +557,7 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
                   <span className="flex items-center gap-1.5 text-xs font-bold text-ink">
                     <Package className="size-4 text-gold" />
                     <span>
-                      Uskuna tanlash ({pickerMatches.length} / {products.length})
+                      {t.chat.pickerTitle} ({pickerMatches.length} / {products.length})
                     </span>
                   </span>
                   <button
@@ -564,7 +565,7 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
                     onClick={() => setPickerOpen(false)}
                     className="text-xs font-semibold text-primary hover:underline"
                   >
-                    Yopish
+                    {t.common.close}
                   </button>
                 </div>
                 <div className="relative flex items-center">
@@ -573,7 +574,7 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
                     type="text"
                     value={pickerQuery}
                     onChange={(e) => setPickerQuery(e.target.value)}
-                    placeholder="Masalan: MH702, polir, mikroskop..."
+                    placeholder={t.chat.pickerPlaceholder}
                     className="h-10 w-full rounded-xl border border-outline-variant bg-surface pl-9 pr-3 text-sm font-medium text-ink outline-none focus:border-gold focus:ring-2 focus:ring-gold/20"
                     autoFocus
                   />
@@ -624,7 +625,7 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
                             )}
                           </div>
                           <span className="flex-shrink-0 rounded-full bg-gold-soft px-2.5 py-1 text-[11px] font-bold text-[#7C5A18]">
-                            Tanlash
+                            {t.chat.select}
                           </span>
                         </button>
                       );
@@ -638,13 +639,13 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
                         }
                         className="mt-1 h-10 w-full rounded-xl border border-outline-variant bg-surface-lowest text-xs font-bold text-ink transition hover:border-gold hover:text-[#7C5A18]"
                       >
-                        Yana ko‘rsatish ({pickerMatches.length - pickerVisibleCount} ta qoldi)
+                        {t.chat.showMore} ({pickerMatches.length - pickerVisibleCount} {t.chat.left})
                       </button>
                     )}
                   </div>
                 ) : (
                   <div className="py-12 text-center text-sm text-ink-muted">
-                    Uskuna topilmadi
+                    {t.chat.noProduct}
                   </div>
                 )}
               </div>
@@ -659,26 +660,26 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
                 <div className="mx-auto mb-1 flex size-12 items-center justify-center rounded-2xl bg-gold-soft text-[#7C5A18]">
                   <User className="size-6" />
                 </div>
-                <h3 className="text-base font-extrabold text-ink">Siz bilan qanday bog‘lanamiz?</h3>
+                <h3 className="text-base font-extrabold text-ink">{t.chat.contactTitle}</h3>
                 <p className="text-xs leading-5 text-ink-muted">
-                  Savolingiz darhol mutaxassisga Telegram orqali yuboriladi. Javob shu yerning o‘zida chiqadi.
+                  {t.chat.contactDesc}
                 </p>
               </div>
 
               <label className="flex flex-col gap-1">
-                <span className="text-xs font-bold text-ink">Ismingiz *</span>
+                <span className="text-xs font-bold text-ink">{t.chat.nameLabel}</span>
                 <input
                   type="text"
                   value={profile.name}
                   onChange={(e) => setProfile((p) => ({ ...p, name: e.target.value }))}
-                  placeholder="Masalan: Akmal"
+                  placeholder={t.chat.namePlaceholder}
                   className="h-11 rounded-xl border border-outline-variant bg-surface-lowest px-3.5 text-sm font-medium text-ink outline-none focus:border-gold focus:ring-2 focus:ring-gold/20"
                   required
                 />
               </label>
 
               <label className="flex flex-col gap-1">
-                <span className="text-xs font-bold text-ink">Telefon raqam *</span>
+                <span className="text-xs font-bold text-ink">{t.chat.phoneLabel}</span>
                 <input
                   type="tel"
                   value={profile.phone}
@@ -689,7 +690,7 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
               </label>
 
               <label className="flex flex-col gap-1">
-                <span className="text-xs font-bold text-ink">Telegram username (ixtiyoriy)</span>
+                <span className="text-xs font-bold text-ink">{t.chat.tgLabel}</span>
                 <input
                   type="text"
                   value={profile.telegram}
@@ -708,14 +709,14 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
                   }}
                   className="h-11 flex-1 rounded-full border border-outline bg-surface-lowest text-sm font-semibold text-ink transition hover:bg-surface-low"
                 >
-                  Ortga
+                  {t.chat.back}
                 </button>
                 <button
                   type="submit"
                   disabled={sending}
                   className="h-11 flex-[2] rounded-full bg-obsidian text-sm font-bold text-white transition hover:bg-primary disabled:opacity-50"
                 >
-                  {sending ? 'Yuborilmoqda...' : 'Davom etish'}
+                  {sending ? t.chat.sending : t.chat.continue}
                 </button>
               </div>
             </form>
@@ -731,10 +732,10 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
                     <div className="rounded-2xl border border-gold/30 bg-surface-lowest p-4 shadow-tonal-sm">
                       <div className="flex items-center gap-2 text-xs font-bold text-[#7C5A18]">
                         <Sparkles className="size-4 text-gold" />
-                        <span>Assalomu alaykum!</span>
+                        <span>{t.chat.welcomeTitle}</span>
                       </div>
                       <p className="mt-1.5 text-xs leading-5 text-ink-muted">
-                        Istalgan zargarlik uskunasi narxi, mavjudligi yoki yetkazib berish haqida savol bering — savolingiz darhol Telegram orqali jamoamizga boradi.
+                        {t.chat.welcomeText}
                       </p>
                       <button
                         type="button"
@@ -742,7 +743,7 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
                         className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-gold/40 bg-gold-soft px-3 py-1.5 text-xs font-bold text-[#7C5A18] transition hover:bg-gold hover:text-white"
                       >
                         <Wrench className="size-3.5" />
-                        <span>+ Uskuna tanlash</span>
+                        <span>{t.chat.pickProduct}</span>
                       </button>
                     </div>
                   </div>
@@ -761,7 +762,7 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
                           className={cn('flex flex-col', isCustomer ? 'items-end' : 'items-start')}
                         >
                           <div className="rounded-2xl border border-dashed border-outline-variant bg-surface-low px-3.5 py-2 text-xs italic text-ink-muted">
-                            Xabar o‘chirildi
+                            {t.chat.deleted}
                           </div>
                         </div>
                       );
@@ -878,7 +879,7 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
                         />
 
                         <span className="flex items-center gap-1 px-1 font-mono text-[10px] text-ink-muted">
-                          {msg.edited_at && <span className="font-sans italic opacity-80">tahrirlangan ·</span>}
+                          {msg.edited_at && <span className="font-sans italic opacity-80">{t.chat.edited} ·</span>}
                           {formatTime(msg.created_at)}
                           {isCustomer && <ReadReceiptIcon isRead={isReadByAdmin} />}
                         </span>
@@ -892,7 +893,7 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
               {/* Frequently Asked Quick Chips (all go straight to admins!) */}
               <div className="border-t border-outline-variant/80 bg-surface-low/80 px-3 py-2">
                 <div className="no-scrollbar flex items-center gap-1.5 overflow-x-auto">
-                  {FAQ_CHIPS.map((chip) => (
+                  {faqChips.map((chip) => (
                     <button
                       key={chip.id}
                       type="button"
@@ -921,7 +922,7 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
                 <div className="flex items-center gap-2.5 border-t border-gold/25 bg-surface-low px-3.5 py-2">
                   <div className="min-w-0 flex-1 border-l-2 border-gold pl-2.5">
                     <p className="text-[10px] font-bold text-[#7C5A18]">
-                      {editingMsg ? 'Xabarni tahrirlash' : `Javob: ${replyingTo.senderName}`}
+                      {editingMsg ? t.chat.editing : `${t.chat.replyTo}: ${replyingTo.senderName}`}
                     </p>
                     <p className="truncate text-xs text-ink-muted">
                       {editingMsg ? editingMsg.text : replyingTo.text}
@@ -959,7 +960,7 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
                     )}
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="text-[10px] font-bold text-[#7C5A18]">Biriktirilgan uskuna</p>
+                    <p className="text-[10px] font-bold text-[#7C5A18]">{t.chat.attachedLabel}</p>
                     <p className="truncate text-xs font-bold text-ink">{attachedProduct.name}</p>
                   </div>
                   <button
@@ -991,7 +992,7 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
                   type="text"
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
-                  placeholder="Savolingizni yozing..."
+                  placeholder={t.chat.inputPlaceholder}
                   className="h-10 min-w-0 flex-1 rounded-full border border-outline-variant bg-surface px-4 text-sm font-medium text-ink outline-none transition placeholder:text-ink-muted focus:border-gold focus:ring-2 focus:ring-gold/20"
                 />
                 <button

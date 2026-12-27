@@ -1,63 +1,89 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Check, ChevronDown, Globe } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
+import { cn } from '../utils/cn';
+
+const LANGUAGES = [
+    { code: 'uz', short: 'UZ', name: "O'zbekcha" },
+    { code: 'ru', short: 'RU', name: 'Русский' },
+    { code: 'en', short: 'EN', name: 'English' },
+];
 
 const LanguageSwitcher = () => {
     const { language, changeLanguage } = useLanguage();
     const [isOpen, setIsOpen] = useState(false);
+    const wrapperRef = useRef(null);
 
-    const languages = [
-        { code: 'uz', name: 'O\'zbekcha' },
-        { code: 'ru', name: 'Русский' },
-        { code: 'en', name: 'English' }
-    ];
+    const currentLang = LANGUAGES.find((lang) => lang.code === language) || LANGUAGES[0];
 
-    const currentLang = languages.find(lang => lang.code === language);
+    useEffect(() => {
+        if (!isOpen) return undefined;
+        const handleClickOutside = (event) => {
+            if (wrapperRef.current && !wrapperRef.current.contains(event.target)) {
+                setIsOpen(false);
+            }
+        };
+        const handleEscape = (event) => {
+            if (event.key === 'Escape') setIsOpen(false);
+        };
+        document.addEventListener('mousedown', handleClickOutside);
+        window.addEventListener('keydown', handleEscape);
+        return () => {
+            document.removeEventListener('mousedown', handleClickOutside);
+            window.removeEventListener('keydown', handleEscape);
+        };
+    }, [isOpen]);
 
     return (
-        <div className="relative">
+        <div ref={wrapperRef} className="relative">
             <button
-                disabled
-                title="Vaqtinchalik o'chirilgan"
-                className="flex items-center gap-1 px-3 py-2 rounded-lg opacity-50 cursor-not-allowed transition bg-gray-50"
+                type="button"
+                onClick={() => setIsOpen((open) => !open)}
+                aria-expanded={isOpen}
+                aria-haspopup="listbox"
+                aria-label="Language"
+                className="flex h-10 items-center gap-1.5 rounded-full border border-outline-variant bg-surface-lowest px-3 text-xs font-bold text-ink transition-all duration-200 ease-m3-emphasized hover:border-outline hover:bg-surface-low sm:text-sm"
             >
-                <span className="text-sm font-bold text-gray-500">
-                    {currentLang.code.toUpperCase()}
-                </span>
-                <svg className="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                </svg>
+                <Globe className="size-4 text-ink-muted" />
+                <span>{currentLang.short}</span>
+                <ChevronDown
+                    className={cn(
+                        'size-3.5 text-ink-muted transition-transform duration-200',
+                        isOpen && 'rotate-180'
+                    )}
+                />
             </button>
 
             {isOpen && (
-                <>
-                    {/* Backdrop */}
-                    <div
-                        className="fixed inset-0 z-10"
-                        onClick={() => setIsOpen(false)}
-                    />
-
-                    {/* Dropdown */}
-                    <div className="absolute right-0 mt-2 w-40 bg-white rounded-lg shadow-xl border border-gray-200 py-2 z-20">
-                        {languages.map(lang => (
+                <div
+                    role="listbox"
+                    className="absolute right-0 z-50 mt-2 w-40 overflow-hidden rounded-2xl border border-outline-variant bg-surface-lowest p-1.5 shadow-tonal-lg"
+                >
+                    {LANGUAGES.map((lang) => {
+                        const active = language === lang.code;
+                        return (
                             <button
                                 key={lang.code}
+                                type="button"
+                                role="option"
+                                aria-selected={active}
                                 onClick={() => {
                                     changeLanguage(lang.code);
                                     setIsOpen(false);
                                 }}
-                                className={`w-full flex items-center gap-3 px-4 py-2 hover:bg-gray-100 transition ${language === lang.code ? 'bg-red-50 text-primary' : 'text-gray-700'
-                                    }`}
-                            >
-                                <span className="text-sm font-medium">{lang.name}</span>
-                                {language === lang.code && (
-                                    <svg className="w-4 h-4 ml-auto text-primary" fill="currentColor" viewBox="0 0 20 20">
-                                        <path fillRule="evenodd" d="M16.707 5.293a1 1 0 010 1.414l-8 8a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L8 12.586l7.293-7.293a1 1 0 011.414 0z" clipRule="evenodd" />
-                                    </svg>
+                                className={cn(
+                                    'flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm font-semibold transition-colors',
+                                    active
+                                        ? 'bg-primary-container text-primary-on-container'
+                                        : 'text-ink hover:bg-surface-low'
                                 )}
+                            >
+                                <span>{lang.name}</span>
+                                {active && <Check className="size-4 text-primary" />}
                             </button>
-                        ))}
-                    </div>
-                </>
+                        );
+                    })}
+                </div>
             )}
         </div>
     );

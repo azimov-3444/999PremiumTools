@@ -44,7 +44,7 @@ const Navbar = ({ currentUser, onLogout, onNavigate, favouritesCount = 0, cartCo
     { path: '', label: t.home.title, icon: Home },
     { path: 'catalog', label: t.navbar.catalog, icon: LayoutGrid },
     { path: 'favourites', label: t.navbar.favorites, icon: Heart, badge: favouritesCount },
-    { path: 'cart', label: 'Savat', icon: ShoppingBag, badge: cartCount },
+    { path: 'cart', label: t.navbar.cartShort, icon: ShoppingBag, badge: cartCount },
     { path: 'contact', label: t.navbar.contacts, icon: Phone },
   ];
 
@@ -67,7 +67,7 @@ const Navbar = ({ currentUser, onLogout, onNavigate, favouritesCount = 0, cartCo
                   999 Premium Tools
                 </span>
                 <span className="hidden text-[11px] font-medium text-ink-muted sm:block">
-                  Zargarlik uskunalari
+                  {t.navbar.subtitle}
                 </span>
               </div>
             </button>
@@ -115,10 +115,10 @@ const Navbar = ({ currentUser, onLogout, onNavigate, favouritesCount = 0, cartCo
                     ? 'border-primary/20 bg-primary-container text-primary-on-container'
                     : 'border-outline-variant bg-surface-lowest text-ink hover:border-outline hover:bg-surface-low'
                 )}
-                aria-label="Savatcha"
+                aria-label={t.navbar.cart}
               >
                 <ShoppingBag className="size-[18px]" />
-                <span>Savatcha</span>
+                <span>{t.navbar.cart}</span>
                 {cartCount > 0 && (
                   <span className="flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 py-0.5 font-mono text-[11px] font-bold text-white">
                     {cartCount}

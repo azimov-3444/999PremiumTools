@@ -304,13 +304,13 @@ const ProductModal = ({ product, onClose, onAddToCart, onToggleFavourite, isFavo
                                     </div>
 
                                     <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm">
-                                        <p className="text-[11px] font-black uppercase tracking-wider text-gray-400">Brend</p>
+                                        <p className="text-[11px] font-black uppercase tracking-wider text-gray-400">{t.product.brand}</p>
                                         <p className="mt-1.5 text-sm font-black text-gray-950 truncate">{product.brand || '999 Premium Tools'}</p>
                                     </div>
 
                                     {product.unit && (
                                         <div className="rounded-2xl border border-gray-100 bg-white p-4 shadow-sm col-span-2 sm:col-span-1">
-                                            <p className="text-[11px] font-black uppercase tracking-wider text-gray-400">Birlik</p>
+                                            <p className="text-[11px] font-black uppercase tracking-wider text-gray-400">{t.product.unit}</p>
                                             <p className="mt-1.5 text-sm font-black text-gray-950">{product.unit}</p>
                                         </div>
                                     )}
@@ -444,7 +444,7 @@ const ProductModal = ({ product, onClose, onAddToCart, onToggleFavourite, isFavo
                                         <svg className="h-6 w-6 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 3h2l.4 2M7 13h9.5l3-7H5.4M7 13L5.4 5M7 13l-1.2 1.2C5.2 14.8 5.6 16 6.5 16H17m-9 4a1 1 0 100-2 1 1 0 000 2zm8 0a1 1 0 100-2 1 1 0 000 2z" />
                                         </svg>
-                                        <span>Savatchaga qo'shish</span>
+                                        <span>{t.product.addToCartFull}</span>
                                     </button>
 
                                     <button
@@ -472,7 +472,7 @@ const ProductModal = ({ product, onClose, onAddToCart, onToggleFavourite, isFavo
                                     <svg className="h-5 w-5 text-[#B58A3A]" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                                         <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 10h.01M12 10h.01M16 10h.01M21 12c0 4.418-4.03 8-9 8a9.863 9.863 0 01-4.255-.949L3 20l1.395-3.72C3.512 15.042 3 13.574 3 12c0-4.418 4.03-8 9-8s9 3.582 9 8z" />
                                     </svg>
-                                    <span>Bu uskuna haqida chatda so‘rash</span>
+                                    <span>{t.product.askInChat}</span>
                                 </button>
                             </div>
                         </div>

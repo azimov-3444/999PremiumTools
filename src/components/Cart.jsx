@@ -15,7 +15,7 @@ const Cart = ({
   onNavigate,
   products,
 }) => {
-  const { language } = useLanguage();
+  const { t, language } = useLanguage();
   const [checkoutOpen, setCheckoutOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState('');
@@ -35,7 +35,7 @@ const Cart = ({
   const getUnitLabel = (unit) => {
     if (unit === 'kg') return 'kg';
     if (unit === 'gr') return 'gr';
-    return 'ta';
+    return t.cart.unitPiece;
   };
 
   const orderItems = cart
@@ -67,7 +67,7 @@ const Cart = ({
     event.preventDefault();
 
     if (!form.customerName.trim() || !form.customerPhone.trim()) {
-      setError('Ism va telefon raqam majburiy.');
+      setError(t.cart.requiredError);
       return;
     }
 
@@ -98,7 +98,7 @@ const Cart = ({
     } catch (submitError) {
       console.error('Order submit error:', submitError);
       setError(
-        submitError.message || "Buyurtmani yuborishda xatolik yuz berdi. Qayta urinib ko'ring."
+        submitError.message || t.cart.submitError
       );
     } finally {
       setSubmitting(false);
@@ -110,13 +110,13 @@ const Cart = ({
       <main className="min-h-screen bg-surface py-8 md:py-12">
         <div className="container mx-auto max-w-4xl px-4">
           <h1 className="mb-6 text-2xl font-extrabold tracking-tight text-ink md:mb-8 md:text-3xl">
-            Savatcha
+            {t.cart.title}
           </h1>
           <EmptyState
             icon={ShoppingBag}
-            title="Savatchangiz bo'sh"
-            description="Katalogdan kerakli zargarlik uskunalari va asboblarini tanlab savatchaga qo'shing."
-            actionLabel="Katalogga o'tish"
+            title={t.cart.emptyTitle}
+            description={t.cart.emptyDesc}
+            actionLabel={t.cart.goCatalog}
             onAction={() => onNavigate?.('catalog')}
           />
         </div>
@@ -128,9 +128,9 @@ const Cart = ({
     <main className="min-h-screen bg-surface py-8 md:py-12">
       <div className="container mx-auto px-4 lg:px-6">
         <div className="mb-6 flex items-end justify-between md:mb-8">
-          <h1 className="text-2xl font-extrabold tracking-tight text-ink md:text-3xl">Savatcha</h1>
+          <h1 className="text-2xl font-extrabold tracking-tight text-ink md:text-3xl">{t.cart.title}</h1>
           <span className="font-mono text-sm font-semibold text-ink-muted tabular-nums">
-            {totalItems} ta mahsulot
+            {totalItems} {t.cart.itemsCount}
           </span>
         </div>
 
@@ -159,7 +159,7 @@ const Cart = ({
                       {item.productName}
                     </h3>
                     <p className="mt-1 text-xs font-medium text-ink-muted">
-                      O'lchov birligi: {getUnitLabel(item.unit)}
+                      {t.cart.unitLabel}: {getUnitLabel(item.unit)}
                     </p>
                   </div>
 
@@ -167,7 +167,7 @@ const Cart = ({
                     {item.isWeight ? (
                       <label className="flex flex-1 items-center gap-2">
                         <span className="text-xs font-semibold text-ink-muted sm:text-sm">
-                          Gram:
+                          {t.cart.gram}:
                         </span>
                         <input
                           type="number"
@@ -220,11 +220,11 @@ const Cart = ({
 
           <aside className="lg:col-span-1">
             <div className="tonal-card flex flex-col gap-5 rounded-3xl p-6 lg:sticky lg:top-24">
-              <h2 className="text-lg font-extrabold text-ink">Buyurtma xulosasi</h2>
+              <h2 className="text-lg font-extrabold text-ink">{t.cart.summary}</h2>
               <Separator />
               <div className="flex items-center justify-between text-sm text-ink-muted">
-                <span>Tanlangan mahsulotlar</span>
-                <span className="font-mono font-bold text-ink tabular-nums">{totalItems} ta</span>
+                <span>{t.cart.selectedItems}</span>
+                <span className="font-mono font-bold text-ink tabular-nums">{totalItems} {t.cart.unitPiece}</span>
               </div>
 
               <Button
@@ -233,7 +233,7 @@ const Cart = ({
                 onClick={() => setCheckoutOpen(true)}
                 className="w-full"
               >
-                Buyurtma berish
+                {t.cart.placeOrder}
               </Button>
             </div>
           </aside>
@@ -255,7 +255,7 @@ const Cart = ({
             <div className="sticky top-0 z-10 flex items-center justify-between border-b border-outline-variant bg-surface-lowest/95 px-6 py-4 backdrop-blur-xl">
               <div>
                 <h3 id="checkout-dialog-title" className="text-lg font-extrabold text-ink">
-                  Buyurtmani tasdiqlash
+                  {t.cart.confirmTitle}
                 </h3>
                 <p className="text-xs font-medium text-ink-muted">999 Premium Tools</p>
               </div>
@@ -263,7 +263,7 @@ const Cart = ({
                 type="button"
                 onClick={() => setCheckoutOpen(false)}
                 className="flex size-10 items-center justify-center rounded-full bg-surface-low text-ink transition hover:bg-primary hover:text-white"
-                aria-label="Yopish"
+                aria-label={t.cart.close}
               >
                 <X className="size-5" />
               </button>
@@ -272,7 +272,7 @@ const Cart = ({
             <div className="flex flex-col gap-5 p-6">
               <div className="rounded-2xl bg-surface-low p-4">
                 <h4 className="mb-3 text-xs font-bold text-ink-muted">
-                  Tanlangan mahsulotlar ({orderItems.length})
+                  {t.cart.selectedItems} ({orderItems.length})
                 </h4>
                 <div className="flex flex-col gap-2">
                   {orderItems.map((item, index) => (
@@ -284,7 +284,7 @@ const Cart = ({
                         {index + 1}. {item.productName}
                       </span>
                       <span className="flex-shrink-0 font-mono text-xs font-bold text-primary tabular-nums">
-                        {item.isWeight ? `${item.amountGrams} gr` : `${item.quantity} ta`}
+                        {item.isWeight ? `${item.amountGrams} gr` : `${item.quantity} ${t.cart.unitPiece}`}
                       </span>
                     </div>
                   ))}
@@ -293,17 +293,17 @@ const Cart = ({
 
               <div className="grid gap-4 sm:grid-cols-2">
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-sm font-semibold text-ink">Ismingiz *</span>
+                  <span className="text-sm font-semibold text-ink">{t.cart.nameLabel}</span>
                   <input
                     type="text"
                     value={form.customerName}
                     onChange={(event) => handleFormChange('customerName', event.target.value)}
                     className="h-11 w-full rounded-xl border border-outline-variant bg-surface-lowest px-3.5 text-sm font-medium text-ink outline-none transition focus:border-primary/50 focus:ring-4 focus:ring-primary/10"
-                    placeholder="Ism"
+                    placeholder={t.cart.namePlaceholder}
                   />
                 </label>
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-sm font-semibold text-ink">Telefon raqam *</span>
+                  <span className="text-sm font-semibold text-ink">{t.cart.phoneLabel}</span>
                   <input
                     type="tel"
                     value={form.customerPhone}
@@ -315,7 +315,7 @@ const Cart = ({
               </div>
 
               <label className="flex flex-col gap-1.5">
-                <span className="text-sm font-semibold text-ink">Telegram username</span>
+                <span className="text-sm font-semibold text-ink">{t.cart.telegramLabel}</span>
                 <input
                   type="text"
                   value={form.customerTelegram}
@@ -327,14 +327,14 @@ const Cart = ({
 
               <label className="flex flex-col gap-1.5">
                 <span className="text-sm font-semibold text-ink">
-                  Nima haqida ma'lumot olmoqchisiz?
+                  {t.cart.messageLabel}
                 </span>
                 <textarea
                   value={form.message}
                   onChange={(event) => handleFormChange('message', event.target.value)}
                   rows="4"
                   className="w-full resize-none rounded-xl border border-outline-variant bg-surface-lowest p-3.5 text-sm font-medium text-ink outline-none transition focus:border-primary/50 focus:ring-4 focus:ring-primary/10"
-                  placeholder="Masalan: sifati, qayerda ishlab chiqarilgani, narxi yoki yetkazib berish haqida..."
+                  placeholder={t.cart.messagePlaceholder}
                 />
               </label>
 
@@ -351,7 +351,7 @@ const Cart = ({
                 disabled={submitting}
                 className="w-full"
               >
-                {submitting ? 'Yuborilmoqda...' : 'Buyurtmani tasdiqlash'}
+                {submitting ? t.cart.submitting : t.cart.submit}
               </Button>
             </div>
           </form>

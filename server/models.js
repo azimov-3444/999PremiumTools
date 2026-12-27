@@ -173,9 +173,12 @@ const ChatMessageSchema = new mongoose.Schema({
     created_at: { type: Date, default: Date.now }
 });
 
-// Auto-increment logic for ID fields since we migrated from relational DB where IDs were sequential ints
-// For new inserts, we will manually assign the next ID in controllers, or use a pre-save hook.
-// To keep it simple, we'll assign the highest id + 1 in controllers when inserting new documents.
+const CounterSchema = new mongoose.Schema({
+    _id: { type: String, required: true },
+    seq: { type: Number, default: 0 }
+});
+
+// Auto-increment sequence values are stored atomically in the `counters` collection via server/helpers.js
 
 export const User = mongoose.model('users', UserSchema);
 export const Category = mongoose.model('categories', CategorySchema);
@@ -188,3 +191,4 @@ export const TelegramAdmin = mongoose.model('telegram_admins', TelegramAdminSche
 export const MediaAsset = mongoose.model('media_assets', MediaAssetSchema);
 export const ChatSession = mongoose.model('chat_sessions', ChatSessionSchema);
 export const ChatMessage = mongoose.model('chat_messages', ChatMessageSchema);
+export const Counter = mongoose.model('counters', CounterSchema);

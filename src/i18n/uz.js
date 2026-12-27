@@ -9,7 +9,10 @@ export const uz = {
         favorites: "Sevimlilar",
         login: "Kirish",
         logout: "Chiqish",
-        adminPanel: "Admin Panel"
+        adminPanel: "Admin Panel",
+        cart: "Savatcha",
+        cartShort: "Savat",
+        subtitle: "Zargarlik uskunalari"
     },
 
     // Admin Panel Titles
@@ -40,7 +43,12 @@ export const uz = {
         inFavorites: "Sevimlilarda",
         removeFromFavorites: "O'chirish",
         discount: "chegirma",
-        som: "so'm"
+        som: "so'm",
+        addToCart: "Savatchaga",
+        addToCartFull: "Savatchaga qo'shish",
+        askInChat: "Bu uskuna haqida chatda so'rash",
+        brand: "Brend",
+        unit: "Birlik"
     },
 
     // Catalog Page
@@ -53,6 +61,8 @@ export const uz = {
         minPrice: "Min narx",
         maxPrice: "Max narx",
         clearFilters: "Tozalash",
+        resetFilters: "Filtrlarni tozalash",
+        discounted: "Chegirmalar",
         recommended: "⭐ Tavsiya etamiz",
         productsFound: "ta mahsulot topildi",
         noProducts: "Hech qanday mahsulot topilmadi",
@@ -305,7 +315,110 @@ export const uz = {
         address: "16-kvartira, Uchtepa tumani, Chilonzor 12-kvartal, 1-dom, Toshkent, O'zbekiston",
         workTime: "Har kuni: 09:00 - 19:00",
         weekendTime: "",
-        rights: "Barcha huquqlar himoyalangan"
+        rights: "Barcha huquqlar himoyalangan",
+        tagline: "Professional zargarlik uskunalari va asboblari. Eng sifatli mahsulotlar va ishonchli servis.",
+        privacy: "Maxfiylik Siyosati",
+        terms: "Foydalanish Shartlari"
+    },
+
+    cart: {
+        title: "Savatcha",
+        itemsCount: "ta mahsulot",
+        emptyTitle: "Savatchangiz bo'sh",
+        emptyDesc: "Katalogdan kerakli zargarlik uskunalari va asboblarini tanlab savatchaga qo'shing.",
+        goCatalog: "Katalogga o'tish",
+        unitLabel: "O'lchov birligi",
+        unitPiece: "ta",
+        gram: "Gram",
+        summary: "Buyurtma xulosasi",
+        selectedItems: "Tanlangan mahsulotlar",
+        placeOrder: "Buyurtma berish",
+        confirmTitle: "Buyurtmani tasdiqlash",
+        close: "Yopish",
+        nameLabel: "Ismingiz *",
+        namePlaceholder: "Ism",
+        phoneLabel: "Telefon raqam *",
+        telegramLabel: "Telegram username",
+        messageLabel: "Nima haqida ma'lumot olmoqchisiz?",
+        messagePlaceholder: "Masalan: sifati, qayerda ishlab chiqarilgani, narxi yoki yetkazib berish haqida...",
+        requiredError: "Ism va telefon raqam majburiy.",
+        submitError: "Buyurtmani yuborishda xatolik yuz berdi. Qayta urinib ko'ring.",
+        submitting: "Yuborilmoqda...",
+        submit: "Buyurtmani tasdiqlash"
+    },
+
+    chat: {
+        buttonTitle: "999 Yordam",
+        buttonSub: "Savol bering",
+        headerTitle: "999 Atelier Yordam",
+        connected: "Mutaxassis aloqada",
+        quickReply: "Telegram orqali tezkor javob",
+        welcomeTitle: "Assalomu alaykum!",
+        welcomeText: "Istalgan zargarlik uskunasi narxi, mavjudligi yoki yetkazib berish haqida savol bering — savolingiz darhol Telegram orqali jamoamizga boradi.",
+        pickProduct: "+ Uskuna tanlash",
+        pickerTitle: "Uskuna tanlash",
+        pickerPlaceholder: "Masalan: MH702, polir, mikroskop...",
+        select: "Tanlash",
+        noProduct: "Uskuna topilmadi",
+        showMore: "Yana ko'rsatish",
+        left: "ta qoldi",
+        contactTitle: "Siz bilan qanday bog'lanamiz?",
+        contactDesc: "Savolingiz darhol mutaxassisga Telegram orqali yuboriladi. Javob shu yerning o'zida chiqadi.",
+        nameLabel: "Ismingiz *",
+        namePlaceholder: "Masalan: Akmal",
+        phoneLabel: "Telefon raqam *",
+        tgLabel: "Telegram username (ixtiyoriy)",
+        back: "Ortga",
+        continue: "Davom etish",
+        sending: "Yuborilmoqda...",
+        inputPlaceholder: "Savolingizni yozing...",
+        attachedLabel: "Biriktirilgan uskuna",
+        editing: "Xabarni tahrirlash",
+        replyTo: "Javob",
+        deleted: "Xabar o'chirildi",
+        edited: "tahrirlangan",
+        contactError: "Ismingiz va telefon raqam (yoki @telegram) kiriting.",
+        faq: {
+            price: "Narxi qancha?",
+            stock: "Sotuvda bormi?",
+            delivery: "Yetkazib berish?",
+            deliveryText: "Yetkazib berish shartlari va narxi qanday?",
+            warranty: "Kafolat bormi?",
+            payment: "To'lov turlari?",
+            paymentText: "Qanday to'lov turlari mavjud?"
+        }
+    },
+
+    legal: {
+        privacy: {
+            title: "Maxfiylik siyosati",
+            subtitle: "999 Premium Tools sayti va xizmatlaridan foydalanishda shaxsiy ma'lumotlaringiz qanday himoya qilinishi haqida.",
+            updated: "Yangilangan: 2026-yil",
+            sections: [
+                { heading: "1. Qanday ma'lumotlar yig'iladi", body: "Buyurtma rasmiylashtirish yoki chat orqali murojaat qilganda ism, telefon raqam, Telegram username va ixtiyoriy xabar matningiz qabul qilinadi." },
+                { heading: "2. Ma'lumotlardan foydalanish maqsadi", body: "Taqdim etilgan ma'lumotlar faqat buyurtmani tasdiqlash, yetkazib berishni tashkil etish, konsultatsiya berish va xizmat sifatini yaxshilash uchun ishlatiladi." },
+                { heading: "3. Ma'lumotlar xavfsizligi", body: "Biz shaxsiy ma'lumotlaringizni uchinchi shaxslarga sotmaymiz va ruxsatsiz tarqatmaymiz. Foydalanuvchi parollari zamonaviy bcrypt algoritmi bilan shifrlangan holda saqlanadi." },
+                { heading: "4. Aloqa", body: "Ma'lumotlaringizni o'chirish yoki tahrirlash bo'yicha savollaringiz bo'lsa, +998 93 595 90 90 raqami yoki Telegram orqali bog'lanishingiz mumkin." }
+            ]
+        },
+        terms: {
+            title: "Foydalanish shartlari",
+            subtitle: "999 Premium Tools veb-sayti orqali katalogdan foydalanish va buyurtma berish qoidalari.",
+            updated: "Yangilangan: 2026-yil",
+            sections: [
+                { heading: "1. Umumiy qoidalar", body: "Ushbu sayt zargarlik uskunalari va professional asboblar katalogi hamda buyurtma so'rovlarini qabul qilish platformasi hisoblanadi." },
+                { heading: "2. Buyurtmalar va narxlar", body: "Sayt orqali yuborilgan buyurtma operator tomonidan telefon yoki Telegram orqali tasdiqlangandan so'ng kuchga kiradi. Mahsulot mavjudligi va yakuniy narx menejer bilan kelishiladi." },
+                { heading: "3. Yetkazib berish va kafolat", body: "Toshkent shahri va barcha viloyatlarga yetkazib berish amalga oshiriladi. Kafolat muddati va qaytarish shartlari mahsulot turiga qarab belgilanadi." },
+                { heading: "4. Intellektual mulk", body: "Saytdagi barcha rasm, tavsif, dizayn va brend materiallari 999 Premium Tools mulki hisoblanadi." }
+            ]
+        }
+    },
+
+    notFound: {
+        title: "Sahifa topilmadi",
+        description: "Siz qidirayotgan sahifa ko'chirilgan, o'chirilgan yoki mavjud emas.",
+        goHome: "Bosh sahifa",
+        goCatalog: "Katalogga o'tish"
     },
 
     // Favourites Page
@@ -367,6 +480,9 @@ export const uz = {
         yes: "Ha",
         no: "Yo'q",
         deleteConfirm: "O'chirmoqchimisiz?",
-        optional: "Ixtiyoriy"
+        optional: "Ixtiyoriy",
+        copied: "nusxalandi!",
+        copyFailed: "Nusxalab bo'lmadi",
+        close: "Yopish"
     }
 };

@@ -4,6 +4,7 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { connectDB } from '../server/db.js';
 import { TelegramAdmin } from '../server/models.js';
+import { getNextId, handleTelegramAdminChatReply } from '../server/helpers.js';
 import { createTelegramBot, getTelegramConfig } from '../server/telegramBot.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -15,17 +16,13 @@ if (process.env.ALLOW_INSECURE_TLS === 'true') {
     process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 }
 
-const getNextId = async (Model) => {
-    const highest = await Model.findOne().sort('-id').exec();
-    return highest && highest.id ? highest.id + 1 : 1;
-};
-
 await connectDB();
 
 const bot = createTelegramBot({
     ...getTelegramConfig(),
     AdminModel: TelegramAdmin,
-    getNextId
+    getNextId,
+    onAdminChatReply: handleTelegramAdminChatReply
 });
 
 bot.start();

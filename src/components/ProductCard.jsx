@@ -216,7 +216,7 @@ const ProductCard = ({ product, onAddToCart, onToggleFavourite, isFavourite }) =
               className="flex min-h-10 w-full items-center justify-center gap-2 rounded-full bg-obsidian px-3.5 py-2 text-xs font-semibold text-white transition-all duration-200 ease-m3-emphasized hover:bg-primary active:scale-[0.98] disabled:cursor-not-allowed disabled:bg-surface-high disabled:text-ink-muted sm:min-h-11 sm:text-sm"
             >
               <ShoppingBag className="size-4 flex-shrink-0" />
-              <span className="truncate">Savatchaga</span>
+              <span className="truncate">{t.product.addToCart}</span>
             </button>
           </div>
         </div>

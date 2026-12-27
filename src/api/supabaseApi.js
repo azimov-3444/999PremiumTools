@@ -23,15 +23,63 @@ const API_ORIGIN = (() => {
     }
 })();
 
+const AUTH_TOKEN_KEY = 'authToken';
+
+export const getAuthToken = () => {
+    try {
+        const token = localStorage.getItem(AUTH_TOKEN_KEY);
+        if (token) return token;
+        const savedUser = localStorage.getItem('currentUser');
+        if (savedUser) {
+            const parsed = JSON.parse(savedUser);
+            return parsed?.token || '';
+        }
+        return '';
+    } catch {
+        return '';
+    }
+};
+
+export const setAuthToken = (token) => {
+    try {
+        if (token) {
+            localStorage.setItem(AUTH_TOKEN_KEY, token);
+        } else {
+            localStorage.removeItem(AUTH_TOKEN_KEY);
+        }
+    } catch {
+        // ignore storage errors
+    }
+};
+
+export const clearAuthToken = () => {
+    try {
+        localStorage.removeItem(AUTH_TOKEN_KEY);
+    } catch {
+        // ignore storage errors
+    }
+};
+
+const attachAuthHeader = (config) => {
+    const token = getAuthToken();
+    if (token) {
+        config.headers = config.headers || {};
+        config.headers.Authorization = `Bearer ${token}`;
+    }
+    return config;
+};
+
 const api = axios.create({
     baseURL: API_URL,
     timeout: 25000,
 });
+api.interceptors.request.use(attachAuthHeader);
 
 const fallbackApi = axios.create({
     baseURL: FALLBACK_API_URL,
     timeout: 25000,
 });
+fallbackApi.interceptors.request.use(attachAuthHeader);
 
 const orderApi = axios.create({
     baseURL: ORDER_API_URL,
@@ -246,13 +294,17 @@ const convertUserToCamelCase = (user) => ({
 
 export const registerUser = async (userData) => {
     const res = await api.post('/users/register', userData);
-    return convertUserToCamelCase(res.data[0]);
+    const user = convertUserToCamelCase(res.data[0]);
+    if (user?.token) setAuthToken(user.token);
+    return user;
 };
 
 export const loginUser = async (email, password) => {
     try {
         const res = await api.post('/users/login', { email, password });
-        return convertUserToCamelCase(res.data);
+        const user = convertUserToCamelCase(res.data);
+        if (user?.token) setAuthToken(user.token);
+        return user;
     } catch {
         throw new Error('Invalid credentials');
     }
@@ -611,8 +663,8 @@ export const getAdminChatMessages = async (sessionId) => {
     return res.data;
 };
 
-export const sendAdminChatReply = async (sessionId, { adminName, text }) => {
-    const res = await api.post(`/chats/${sessionId}/reply`, { adminName, text });
+export const sendAdminChatReply = async (sessionId, { adminName, text, replyTo = null }) => {
+    const res = await api.post(`/chats/${sessionId}/reply`, { adminName, text, replyTo });
     return res.data;
 };
 

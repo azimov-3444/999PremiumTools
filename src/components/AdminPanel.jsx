@@ -1588,7 +1588,7 @@ const AdminPanel = ({
                                         <tbody>
                                             {visitStats.uniqueVisitors.slice(-10).reverse().map((visitor) => {
                                                 const visitorPageViews = visitStats.pageViews.filter(
-                                                    pv => pv.sessionId === visitor.sessionId
+                                                    pv => (pv.session_id || pv.sessionId) === visitor.sessionId
                                                 ).length;
                                                 return (
                                                     <tr key={visitor.sessionId} className="border-b hover:bg-gray-50">

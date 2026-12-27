@@ -2,17 +2,28 @@
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
+import bcrypt from 'bcryptjs';
+import jwt from 'jsonwebtoken';
 import { connectDB } from './db.js';
 import crypto from 'crypto';
 import { User, Category, Product, Review, CarouselItem, VisitStat, Order, TelegramAdmin, MediaAsset, ChatSession, ChatMessage } from './models.js';
+import { getNextId, handleTelegramAdminChatReply, legacyHashPassword } from './helpers.js';
 import { createTelegramBot, getTelegramConfig } from './telegramBot.js';
-import { v4 as uuidv4 } from 'uuid'; // we need to install uuid
+import { v4 as uuidv4 } from 'uuid';
 
 dotenv.config();
 
 if (process.env.ALLOW_INSECURE_TLS === 'true') {
     process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
 }
+
+const JWT_SECRET = process.env.JWT_SECRET || (() => {
+    console.warn('WARNING: JWT_SECRET is not set. Using derived fallback secret — please configure JWT_SECRET in your environment.');
+    return crypto
+        .createHash('sha256')
+        .update(process.env.MONGO_URI || process.env.MONGODB_URI || process.env.TELEGRAM_BOT_TOKEN || 'dev-secret')
+        .digest('hex');
+})();
 
 const app = express();
 app.use(cors());
@@ -37,10 +48,58 @@ app.get(['/', '/health', '/api/health'], (req, res) => {
     });
 });
 
-// --- Helpers ---
-const getNextId = async (Model) => {
-    const highest = await Model.findOne().sort('-id').exec();
-    return highest && highest.id ? highest.id + 1 : 1;
+// --- Helpers & Auth ---
+const toSafeUser = (user) => {
+    if (!user) return null;
+    const obj = typeof user.toObject === 'function' ? user.toObject() : { ...user };
+    delete obj.password;
+    delete obj.__v;
+    delete obj._id;
+    return obj;
+};
+
+const signToken = (user) => jwt.sign(
+    { id: user.id, email: user.email, role: user.role },
+    JWT_SECRET,
+    { expiresIn: '30d' }
+);
+
+const isBcryptHash = (value) => typeof value === 'string' && /^\$2[aby]\$/.test(value);
+
+const resolveAuthUser = async (req) => {
+    const header = String(req.headers.authorization || '');
+    const match = header.match(/^Bearer\s+(.+)$/i);
+    if (!match) return null;
+    try {
+        const decoded = jwt.verify(match[1].trim(), JWT_SECRET);
+        if (!decoded?.email && !decoded?.id) return null;
+        const query = decoded.id ? { id: decoded.id } : { email: decoded.email };
+        const user = await User.findOne(query).select('-password -__v').lean();
+        return user || null;
+    } catch {
+        return null;
+    }
+};
+
+const requireAuth = async (req, res, next) => {
+    const user = await resolveAuthUser(req);
+    if (!user) {
+        return res.status(401).json({ error: 'Authentication required' });
+    }
+    req.user = user;
+    return next();
+};
+
+const requireRole = (...roles) => async (req, res, next) => {
+    const user = await resolveAuthUser(req);
+    if (!user) {
+        return res.status(401).json({ error: 'Authentication required' });
+    }
+    if (!roles.includes(user.role)) {
+        return res.status(403).json({ error: 'Forbidden: insufficient permissions' });
+    }
+    req.user = user;
+    return next();
 };
 
 // Simple in-memory per-token rate limiter against accidental chat spam
@@ -57,61 +116,6 @@ const isChatRateLimited = (key, maxPerWindow = 10, windowMs = 15000) => {
     return false;
 };
 
-// Saves a Telegram admin Reply straight into the matching website customer chat
-const handleTelegramAdminChatReply = async ({ telegramChatId, replyToMessageId, replyToText, adminName, text }) => {
-    try {
-        let sessionId = null;
-
-        // 1. Exact lookup via stored Telegram message_id mapping
-        const matchedMsg = await ChatMessage.findOne({
-            telegram_refs: {
-                $elemMatch: {
-                    chat_id: String(telegramChatId),
-                    message_id: Number(replyToMessageId)
-                }
-            }
-        }).select('session_id').lean();
-
-        if (matchedMsg?.session_id) {
-            sessionId = matchedMsg.session_id;
-        } else if (replyToText) {
-            // 2. Fallback: extract Chat #ID from replied notification caption/text
-            const m = replyToText.match(/Chat\s*#(\d+)/i);
-            if (m) sessionId = Number(m[1]);
-        }
-
-        if (!sessionId) return { matched: false };
-
-        const session = await ChatSession.findOne({ id: sessionId });
-        if (!session) return { matched: false };
-
-        const msgId = await getNextId(ChatMessage);
-        const msg = new ChatMessage({
-            id: msgId,
-            session_id: session.id,
-            sender: 'admin',
-            admin_name: String(adminName || 'Admin').slice(0, 80),
-            admin_source: 'telegram',
-            text: String(text || '').slice(0, 2000),
-            created_at: new Date()
-        });
-        await msg.save();
-
-        session.last_message_text = msg.text.slice(0, 240);
-        session.last_message_sender = 'admin';
-        session.last_message_at = msg.created_at;
-        session.unread_customer = (session.unread_customer || 0) + 1;
-        session.unread_admin = 0;
-        session.status = 'open';
-        await session.save();
-
-        return { matched: true, sessionId: session.id, messageId: msg.id };
-    } catch (error) {
-        console.error('Telegram admin reply error:', error);
-        return { matched: false };
-    }
-};
-
 const telegramBot = createTelegramBot({
     ...getTelegramConfig(),
     AdminModel: TelegramAdmin,
@@ -122,21 +126,27 @@ const telegramBot = createTelegramBot({
 // ==================== USER ROUTES ====================
 app.post('/api/users/register', async (req, res) => {
     try {
-        const { email, first_name, last_name, password } = req.body;
-        const existing = await User.findOne({ email });
+        const { email, first_name, last_name, firstName, lastName, password } = req.body || {};
+        const cleanEmail = String(email || '').trim().toLowerCase();
+        if (!cleanEmail || !password) {
+            return res.status(400).json({ error: 'Email and password are required' });
+        }
+        const existing = await User.findOne({ email: cleanEmail });
         if (existing) return res.status(400).json({ error: 'Email already registered' });
-        
-        const role = email === 'admin@999.uz' ? 'super_admin' : 'user';
+
+        const hashedPassword = await bcrypt.hash(String(password), 10);
+        const role = cleanEmail === 'admin@999.uz' ? 'super_admin' : 'user';
         const user = new User({
             id: uuidv4(),
-            email,
-            first_name,
-            last_name,
-            password, // NOTE: In production, hash this with bcrypt!
+            email: cleanEmail,
+            first_name: String(first_name || firstName || '').trim(),
+            last_name: String(last_name || lastName || '').trim(),
+            password: hashedPassword,
             role
         });
         await user.save();
-        res.json([user]); // Return array to match supabase style
+        const safe = toSafeUser(user);
+        res.json([{ ...safe, token: signToken(safe) }]);
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
@@ -144,41 +154,97 @@ app.post('/api/users/register', async (req, res) => {
 
 app.post('/api/users/login', async (req, res) => {
     try {
-        const { email, password } = req.body;
-        const user = await User.findOne({ email, password });
+        const { email, password } = req.body || {};
+        const cleanEmail = String(email || '').trim().toLowerCase();
+        if (!cleanEmail || !password) {
+            return res.status(401).json({ error: 'Invalid credentials' });
+        }
+        const user = await User.findOne({ email: cleanEmail });
         if (!user) return res.status(401).json({ error: 'Invalid credentials' });
-        res.json(user);
+
+        let isValid = false;
+        const rawPassword = String(password);
+        if (isBcryptHash(user.password)) {
+            isValid = await bcrypt.compare(rawPassword, user.password);
+        } else {
+            // Transparent legacy migration for existing accounts
+            if (user.password === legacyHashPassword(rawPassword) || user.password === rawPassword) {
+                isValid = true;
+                user.password = await bcrypt.hash(rawPassword, 10);
+                await user.save();
+            }
+        }
+
+        if (!isValid) return res.status(401).json({ error: 'Invalid credentials' });
+        const safe = toSafeUser(user);
+        res.json({ ...safe, token: signToken(safe) });
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
 });
 
-app.get('/api/users', async (req, res) => {
+app.get('/api/users', requireRole('admin', 'super_admin'), async (req, res) => {
     try {
-        const users = await User.find().sort({ created_at: -1 });
+        const users = await User.find().select('-password -__v').sort({ created_at: -1 }).lean();
         res.json(users);
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
 });
 
-app.put('/api/users/role', async (req, res) => {
+app.put('/api/users/role', requireRole('admin', 'super_admin'), async (req, res) => {
     try {
-        const { email, role } = req.body;
-        const user = await User.findOneAndUpdate({ email }, { role }, { new: true });
-        if (!user) return res.status(404).json({ error: 'User not found' });
-        res.json([user]);
+        const { email, role } = req.body || {};
+        const allowedRoles = ['user', 'moderator', 'admin', 'super_admin'];
+        const cleanEmail = String(email || '').trim().toLowerCase();
+        if (!cleanEmail || !allowedRoles.includes(role)) {
+            return res.status(400).json({ error: 'Valid email and role are required' });
+        }
+        if (cleanEmail === String(req.user.email).toLowerCase()) {
+            return res.status(403).json({ error: 'Cannot change your own role' });
+        }
+
+        const target = await User.findOne({ email: cleanEmail });
+        if (!target) return res.status(404).json({ error: 'User not found' });
+
+        if (req.user.role !== 'super_admin') {
+            if (target.role === 'super_admin' || target.role === 'admin' || ['admin', 'super_admin'].includes(role)) {
+                return res.status(403).json({ error: 'Only super_admin can modify admin roles' });
+            }
+        }
+
+        target.role = role;
+        await target.save();
+        res.json([toSafeUser(target)]);
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
 });
 
-app.put('/api/users/password', async (req, res) => {
+app.put('/api/users/password', requireAuth, async (req, res) => {
     try {
-        const { email, password } = req.body;
-        const user = await User.findOneAndUpdate({ email }, { password }, { new: true });
-        if (!user) return res.status(404).json({ error: 'User not found' });
-        res.json([user]);
+        const { email, password } = req.body || {};
+        const cleanEmail = String(email || '').trim().toLowerCase();
+        if (!cleanEmail || !password) {
+            return res.status(400).json({ error: 'Email and password are required' });
+        }
+
+        const isSelf = cleanEmail === String(req.user.email).toLowerCase();
+        const isAdminActor = ['admin', 'super_admin'].includes(req.user.role);
+        if (!isSelf && !isAdminActor) {
+            return res.status(403).json({ error: 'Forbidden' });
+        }
+
+        const target = await User.findOne({ email: cleanEmail });
+        if (!target) return res.status(404).json({ error: 'User not found' });
+
+        if (!isSelf && req.user.role !== 'super_admin' && target.role === 'super_admin') {
+            return res.status(403).json({ error: 'Only super_admin can reset super_admin password' });
+        }
+
+        target.password = await bcrypt.hash(String(password), 10);
+        await target.save();
+        res.json([toSafeUser(target)]);
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
@@ -210,7 +276,7 @@ app.get('/api/categories', async (req, res) => {
     }
 });
 
-app.post('/api/categories', async (req, res) => {
+app.post('/api/categories', requireRole('moderator', 'admin', 'super_admin'), async (req, res) => {
     try {
         const id = await getNextId(Category);
         const category = new Category({ id, ...req.body });
@@ -221,7 +287,7 @@ app.post('/api/categories', async (req, res) => {
     }
 });
 
-app.put('/api/categories/:id', async (req, res) => {
+app.put('/api/categories/:id', requireRole('moderator', 'admin', 'super_admin'), async (req, res) => {
     try {
         const category = await Category.findOneAndUpdate({ id: Number(req.params.id) }, req.body, { new: true });
         res.json(category);
@@ -230,7 +296,7 @@ app.put('/api/categories/:id', async (req, res) => {
     }
 });
 
-app.delete('/api/categories/:id', async (req, res) => {
+app.delete('/api/categories/:id', requireRole('moderator', 'admin', 'super_admin'), async (req, res) => {
     try {
         await Category.findOneAndDelete({ id: Number(req.params.id) });
         res.json({ success: true });
@@ -336,7 +402,7 @@ app.get('/api/products/:id/image', async (req, res) => {
     }
 });
 
-app.post('/api/products', async (req, res) => {
+app.post('/api/products', requireRole('moderator', 'admin', 'super_admin'), async (req, res) => {
     try {
         const id = await getNextId(Product);
         const product = new Product({ id, ...req.body });
@@ -347,7 +413,7 @@ app.post('/api/products', async (req, res) => {
     }
 });
 
-app.put('/api/products/:id', async (req, res) => {
+app.put('/api/products/:id', requireRole('moderator', 'admin', 'super_admin'), async (req, res) => {
     try {
         const product = await Product.findOneAndUpdate({ id: Number(req.params.id) }, req.body, { new: true });
         res.json(product);
@@ -356,7 +422,7 @@ app.put('/api/products/:id', async (req, res) => {
     }
 });
 
-app.delete('/api/products/:id', async (req, res) => {
+app.delete('/api/products/:id', requireRole('moderator', 'admin', 'super_admin'), async (req, res) => {
     try {
         await Product.findOneAndDelete({ id: Number(req.params.id) });
         res.json({ success: true });
@@ -408,7 +474,7 @@ app.get('/api/carousel/:id/image', async (req, res) => {
     }
 });
 
-app.post('/api/carousel', async (req, res) => {
+app.post('/api/carousel', requireRole('moderator', 'admin', 'super_admin'), async (req, res) => {
     try {
         const id = await getNextId(CarouselItem);
         const item = new CarouselItem({ id, ...req.body });
@@ -419,7 +485,7 @@ app.post('/api/carousel', async (req, res) => {
     }
 });
 
-app.put('/api/carousel/:id', async (req, res) => {
+app.put('/api/carousel/:id', requireRole('moderator', 'admin', 'super_admin'), async (req, res) => {
     try {
         const item = await CarouselItem.findOneAndUpdate({ id: Number(req.params.id) }, req.body, { new: true });
         res.json(item);
@@ -428,7 +494,7 @@ app.put('/api/carousel/:id', async (req, res) => {
     }
 });
 
-app.delete('/api/carousel/:id', async (req, res) => {
+app.delete('/api/carousel/:id', requireRole('moderator', 'admin', 'super_admin'), async (req, res) => {
     try {
         await CarouselItem.findOneAndDelete({ id: Number(req.params.id) });
         res.json({ success: true });
@@ -449,7 +515,7 @@ app.post('/api/visit_stats', async (req, res) => {
     }
 });
 
-app.get('/api/visit_stats', async (req, res) => {
+app.get('/api/visit_stats', requireRole('admin', 'super_admin'), async (req, res) => {
     try {
         const stats = await VisitStat.find();
         res.json(stats);
@@ -526,7 +592,7 @@ app.post('/api/reviews', async (req, res) => {
     }
 });
 
-app.delete('/api/reviews/:id', async (req, res) => {
+app.delete('/api/reviews/:id', requireRole('moderator', 'admin', 'super_admin'), async (req, res) => {
     try {
         await Review.findOneAndDelete({ id: Number(req.params.id) });
         res.json({ success: true });
@@ -581,7 +647,7 @@ app.post('/api/orders', async (req, res) => {
     }
 });
 
-app.get('/api/orders', async (req, res) => {
+app.get('/api/orders', requireRole('admin', 'super_admin'), async (req, res) => {
     try {
         const orders = await Order.find().sort({ created_at: -1 });
         res.json(orders);
@@ -833,7 +899,7 @@ app.post('/api/chats/session/:token/read', async (req, res) => {
 });
 
 // Admin unread count badge
-app.get('/api/chats/unread-count', async (req, res) => {
+app.get('/api/chats/unread-count', requireRole('admin', 'super_admin'), async (req, res) => {
     try {
         const agg = await ChatSession.aggregate([
             { $match: { unread_admin: { $gt: 0 } } },
@@ -850,7 +916,7 @@ app.get('/api/chats/unread-count', async (req, res) => {
 });
 
 // Admin list all chat sessions
-app.get('/api/chats', async (req, res) => {
+app.get('/api/chats', requireRole('admin', 'super_admin'), async (req, res) => {
     try {
         const filter = {};
         if (req.query.status === 'open' || req.query.status === 'closed') {
@@ -873,7 +939,7 @@ app.get('/api/chats', async (req, res) => {
 });
 
 // Admin gets messages for one chat (clears unread_admin)
-app.get('/api/chats/:id/messages', async (req, res) => {
+app.get('/api/chats/:id/messages', requireRole('admin', 'super_admin'), async (req, res) => {
     try {
         const sessionId = Number(req.params.id);
         const session = await ChatSession.findOne({ id: sessionId })
@@ -899,7 +965,7 @@ app.get('/api/chats/:id/messages', async (req, res) => {
 });
 
 // Admin replies from Web Admin Panel
-app.post('/api/chats/:id/reply', async (req, res) => {
+app.post('/api/chats/:id/reply', requireRole('admin', 'super_admin'), async (req, res) => {
     try {
         const sessionId = Number(req.params.id);
         const { adminName, text, replyTo } = req.body || {};
@@ -958,7 +1024,7 @@ app.post('/api/chats/:id/reply', async (req, res) => {
     }
 });
 
-// Edit own message (customer via sessionToken OR admin via role='admin')
+// Edit own message (customer via sessionToken OR verified admin)
 app.patch('/api/chats/messages/:messageId', async (req, res) => {
     try {
         const messageId = Number(req.params.messageId);
@@ -970,6 +1036,9 @@ app.patch('/api/chats/messages/:messageId', async (req, res) => {
         if (!msg || msg.is_deleted) return res.status(404).json({ error: 'Xabar topilmadi.' });
 
         if (role === 'admin') {
+            const authUser = await resolveAuthUser(req);
+            if (!authUser) return res.status(401).json({ error: 'Authentication required' });
+            if (!['admin', 'super_admin'].includes(authUser.role)) return res.status(403).json({ error: 'Forbidden' });
             if (msg.sender !== 'admin') return res.status(403).json({ error: 'Faqat o\'z xabaringizni tahrirlashingiz mumkin.' });
         } else {
             const session = await ChatSession.findOne({
@@ -1009,6 +1078,9 @@ app.delete('/api/chats/messages/:messageId', async (req, res) => {
         if (!msg) return res.status(404).json({ error: 'Xabar topilmadi.' });
 
         if (role === 'admin') {
+            const authUser = await resolveAuthUser(req);
+            if (!authUser) return res.status(401).json({ error: 'Authentication required' });
+            if (!['admin', 'super_admin'].includes(authUser.role)) return res.status(403).json({ error: 'Forbidden' });
             if (msg.sender !== 'admin') return res.status(403).json({ error: 'Faqat o\'z xabaringizni o\'chirishingiz mumkin.' });
         } else {
             const session = await ChatSession.findOne({
@@ -1051,7 +1123,10 @@ app.post('/api/chats/messages/:messageId/react', async (req, res) => {
         let actor = '';
         let label = '';
         if (role === 'admin') {
-            const cleanAdmin = String(actorName || 'Admin').trim().slice(0, 60) || 'Admin';
+            const authUser = await resolveAuthUser(req);
+            if (!authUser) return res.status(401).json({ error: 'Authentication required' });
+            if (!['admin', 'super_admin'].includes(authUser.role)) return res.status(403).json({ error: 'Forbidden' });
+            const cleanAdmin = String(actorName || authUser.first_name || 'Admin').trim().slice(0, 60) || 'Admin';
             actor = `admin:${cleanAdmin.toLowerCase()}`;
             label = cleanAdmin;
         } else {
@@ -1087,7 +1162,7 @@ app.post('/api/chats/messages/:messageId/react', async (req, res) => {
 });
 
 // Admin updates chat status (open / closed)
-app.patch('/api/chats/:id/status', async (req, res) => {
+app.patch('/api/chats/:id/status', requireRole('admin', 'super_admin'), async (req, res) => {
     try {
         const sessionId = Number(req.params.id);
         const status = req.body?.status === 'closed' ? 'closed' : 'open';
@@ -1106,6 +1181,13 @@ app.patch('/api/chats/:id/status', async (req, res) => {
 
 // Telegram Webhook receiver (enables 24/7 two-way Telegram replies on Vercel Serverless)
 app.post('/api/telegram/webhook', async (req, res) => {
+    const expectedSecret = process.env.TELEGRAM_WEBHOOK_SECRET;
+    if (expectedSecret) {
+        const receivedSecret = req.get('x-telegram-bot-api-secret-token');
+        if (receivedSecret !== expectedSecret) {
+            return res.status(401).json({ error: 'Invalid webhook secret token' });
+        }
+    }
     try {
         await telegramBot.handleWebhookUpdate(req.body);
     } catch (error) {
@@ -1114,7 +1196,7 @@ app.post('/api/telegram/webhook', async (req, res) => {
     res.status(200).json({ ok: true });
 });
 
-app.get('/api/telegram/webhook-info', async (req, res) => {
+app.get('/api/telegram/webhook-info', requireRole('admin', 'super_admin'), async (req, res) => {
     try {
         const info = await telegramBot.getWebhookInfo();
         res.json(info);
@@ -1123,11 +1205,12 @@ app.get('/api/telegram/webhook-info', async (req, res) => {
     }
 });
 
-app.post('/api/telegram/setup-webhook', async (req, res) => {
+app.post('/api/telegram/setup-webhook', requireRole('admin', 'super_admin'), async (req, res) => {
     try {
         const baseUrl = req.body?.url || `https://${req.get('host')}/api/telegram/webhook`;
-        const result = await telegramBot.setWebhook(baseUrl);
-        res.json({ url: baseUrl, result });
+        const secretToken = req.body?.secretToken || process.env.TELEGRAM_WEBHOOK_SECRET || undefined;
+        const result = await telegramBot.setWebhook(baseUrl, secretToken);
+        res.json({ url: baseUrl, secretConfigured: Boolean(secretToken), result });
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
