@@ -13,6 +13,43 @@ const escapeHtml = (value = '') => String(value)
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
 
+const ORDER_STATUS_DISPLAY = {
+    new: '🟡 Yangi',
+    contacted: '📞 Tasdiq kutilmoqda',
+    awaiting_confirmation: '📞 Klient tasdiqi kutilmoqda',
+    preparing: "📦 Yig'ilmoqda",
+    shipped: "🚚 Yo'lda (taksida/kuryerda)",
+    delivered: '✅ Yetkazildi',
+    completed: '🏁 Klient qabul qildi (tasdiqlangan)',
+    done: '🏁 Yakunlandi',
+    cancelled: '❌ Bekor qilindi'
+};
+
+export const buildOrderInlineKeyboard = (order = {}) => {
+    const id = order.id;
+    const status = order.status || 'new';
+    const mark = (key, label) => ({
+        text: status === key ? `✓ ${label}` : label,
+        callback_data: `order_status:${id}:${key}`
+    });
+
+    return {
+        inline_keyboard: [
+            [
+                mark('awaiting_confirmation', '📞 Tasdiq kutilmoqda'),
+                mark('preparing', "📦 Yig'ilmoqda")
+            ],
+            [
+                mark('shipped', "🚚 Yo'lda"),
+                mark('delivered', '✅ Yetkazildi')
+            ],
+            [
+                mark('cancelled', '❌ Bekor qilish')
+            ]
+        ]
+    };
+};
+
 export const formatOrderMessage = (order = {}) => {
     const items = (order.items || []).map((item, index) => {
         const amount = ['kg', 'gr'].includes(item.unit)
@@ -26,16 +63,29 @@ export const formatOrderMessage = (order = {}) => {
         ? `\nTelegram: ${escapeHtml(order.customer_telegram)}`
         : '';
 
+    const addressLine = order.delivery_address
+        ? `\n<b>Manzil:</b> ${escapeHtml(order.delivery_address)}`
+        : '';
+
     const noteLine = order.message
         ? `\n\nSavol/xabar:\n${escapeHtml(order.message)}`
         : '';
 
+    const statusText = ORDER_STATUS_DISPLAY[order.status || 'new'] || '🟡 Yangi';
+    const handledLine = order.handled_by
+        ? `\n<b>Mas'ul admin:</b> ${escapeHtml(order.handled_by)}`
+        : '';
+    const confirmedLine = order.customer_confirmed
+        ? '\n<b>🟢 Mijoz buyurtma kelganini tasdiqladi!</b>'
+        : '';
+
     return [
-        '<b>🛍 Yangi buyurtma!</b>',
+        '<b>🛍 Buyurtma!</b>',
         `<b>Buyurtma ID:</b> #${order.id || ''}`,
+        `<b>Holat:</b> ${statusText}${handledLine}${confirmedLine}`,
         '',
         `<b>Mijoz:</b> ${escapeHtml(order.customer_name || 'Noma\'lum')}`,
-        `<b>Telefon:</b> ${escapeHtml(order.customer_phone || 'Kiritilmagan')}${telegramLine}`,
+        `<b>Telefon:</b> ${escapeHtml(order.customer_phone || 'Kiritilmagan')}${telegramLine}${addressLine}`,
         '',
         '<b>Mahsulotlar:</b>',
         items || 'Mahsulotlar ko\'rsatilmadi',
@@ -72,11 +122,27 @@ export const formatChatNotification = (session = {}, message = {}) => {
     ].join('\n');
 };
 
-export const createTelegramBot = ({ token, ownerIds = [], envAdminIds = [], AdminModel, getNextId, onAdminChatReply = null }) => {
+export const createTelegramBot = ({
+    token,
+    ownerIds = [],
+    envAdminIds = [],
+    AdminModel,
+    getNextId,
+    onAdminChatReply = null,
+    onAdminOrderStatusChange = null,
+    onCustomerTelegramAuth = null,
+    onCustomerTelegramContact = null
+}) => {
     if (!token) {
         console.warn('Telegram bot token is not configured. Order notifications will be skipped.');
         return {
-            notifyOrder: async () => ({ sent: 0, skipped: true }),
+            notifyOrder: async () => ({ sent: 0, refs: [], skipped: true }),
+            updateOrderMessages: async () => ({ updated: 0 }),
+            notifyCustomerOrderStatus: async () => ({ sent: false }),
+            notifyAdminsCustomerConfirmed: async () => ({ sent: 0 }),
+            notifyAdminsPasswordResetCode: async () => ({ sent: 0 }),
+            sendDirectMessage: async () => ({ sent: false }),
+            getBotUsername: async () => '',
             notifyChatMessage: async () => ({ sent: 0, refs: [], skipped: true }),
             notifyAdminWebReply: async () => ({ sent: 0, skipped: true }),
             handleWebhookUpdate: async () => ({ handled: false }),
@@ -89,6 +155,7 @@ export const createTelegramBot = ({ token, ownerIds = [], envAdminIds = [], Admi
     const apiUrl = `${TELEGRAM_API_BASE}${token}`;
     let offset = 0;
     let polling = false;
+    let cachedBotUsername = '';
 
     const request = async (method, body) => {
         const response = await fetch(`${apiUrl}/${method}`, {
@@ -112,6 +179,36 @@ export const createTelegramBot = ({ token, ownerIds = [], envAdminIds = [], Admi
         disable_web_page_preview: true,
         ...extra
     });
+
+    const editMessageText = async (chatId, messageId, text, extra = {}) => request('editMessageText', {
+        chat_id: chatId,
+        message_id: messageId,
+        text,
+        parse_mode: 'HTML',
+        disable_web_page_preview: true,
+        ...extra
+    });
+
+    const answerCallbackQuery = async (callbackQueryId, text = '', showAlert = false) =>
+        request('answerCallbackQuery', {
+            callback_query_id: callbackQueryId,
+            text,
+            show_alert: showAlert
+        });
+
+    const getBotUsername = async () => {
+        if (cachedBotUsername) return cachedBotUsername;
+        try {
+            const res = await request('getMe', {});
+            if (res?.result?.username) {
+                cachedBotUsername = res.result.username;
+                return cachedBotUsername;
+            }
+        } catch (error) {
+            console.error('Telegram getMe error:', error.message);
+        }
+        return process.env.TELEGRAM_BOT_USERNAME || '';
+    };
 
     const adminKeyboard = {
         keyboard: [
@@ -164,12 +261,104 @@ export const createTelegramBot = ({ token, ownerIds = [], envAdminIds = [], Admi
         return admin;
     };
 
+    const updateOrderMessages = async (order) => {
+        const refs = Array.isArray(order?.telegram_refs) ? order.telegram_refs : [];
+        if (refs.length === 0) return { updated: 0 };
+        const text = formatOrderMessage(order);
+        const replyMarkup = buildOrderInlineKeyboard(order);
+        let updated = 0;
+
+        for (const ref of refs) {
+            try {
+                await editMessageText(ref.chat_id, Number(ref.message_id), text, { reply_markup: replyMarkup });
+                updated += 1;
+            } catch (error) {
+                // Ignore "message is not modified" errors
+                if (!String(error.message).includes('message is not modified')) {
+                    console.warn(`Could not edit order #${order.id} message in ${ref.chat_id}:`, error.message);
+                }
+            }
+        }
+        return { updated };
+    };
+
+    const notifyCustomerOrderStatus = async (chatId, order) => {
+        if (!chatId || !order) return { sent: false };
+        const statusText = ORDER_STATUS_DISPLAY[order.status] || order.status;
+        const msg = [
+            `<b>📦 Buyurtma #${order.id} holati yangilandi</b>`,
+            '',
+            `<b>Yangi holat:</b> ${statusText}`,
+            order.handled_by ? `<b>Menejer:</b> ${escapeHtml(order.handled_by)}` : '',
+            order.status === 'delivered'
+                ? "\n<i>Buyurtmangiz yetkazib berildi. Saytdagi Shaxsiy Kabinet (/profile) ga kirib, qabul qilganingizni tasdiqlab qo'yishingiz mumkin.</i>"
+                : '',
+            order.status === 'shipped'
+                ? "\n<i>Uskunangiz yo'lga chiqarildi! Tez orada sizga yetib boradi.</i>"
+                : ''
+        ].filter(Boolean).join('\n');
+
+        try {
+            await sendMessage(chatId, msg);
+            return { sent: true };
+        } catch (error) {
+            console.warn(`Could not notify customer ${chatId}:`, error.message);
+            return { sent: false };
+        }
+    };
+
     const handleCommand = async (message) => {
         const chatId = String(message.chat.id);
         const text = message.text || '';
         const [command, ...args] = text.trim().split(/\s+/);
 
         if (command === '/start') {
+            const payload = args[0] || '';
+
+            // 1-click Telegram website authentication for customers & users
+            if (payload.startsWith('auth_') && onCustomerTelegramAuth) {
+                const code = payload.slice('auth_'.length);
+                const result = await onCustomerTelegramAuth({
+                    code,
+                    from: message.from || {},
+                    chatId
+                });
+
+                if (result?.ok) {
+                    const needsPhone = !result.user?.phone;
+                    const has2FA = Boolean(result.user?.two_fa_enabled);
+                    const replyExtra = needsPhone
+                        ? {
+                            reply_markup: {
+                                keyboard: [[{ text: '📱 Telefon raqamni ulashish', request_contact: true }]],
+                                resize_keyboard: true,
+                                one_time_keyboard: true
+                            }
+                        }
+                        : undefined;
+                    await sendMessage(chatId, [
+                        result.isNewUser
+                            ? '<b>✅ 999 Premium Tools — Siz ro‘yxatdan o‘tdingiz!</b>'
+                            : '<b>✅ 999 Premium Tools — Tizimga kirdingiz!</b>',
+                        '',
+                        `Xush kelibsiz, <b>${escapeHtml(result.user?.first_name || 'Mijoz')}</b>!`,
+                        result.isNewUser
+                            ? 'Endi veb-saytga kiravering — hisobingiz avtomatik ochiladi.'
+                            : 'Endi veb-saytga kiravering.',
+                        has2FA
+                            ? '\n🔒 <i>Ikki bosqichli autentifikatsiya yoqilgan — veb-saytda parolingizni kiriting.</i>'
+                            : '',
+                        needsPhone
+                            ? "\n📱 Buyurtmalarda qayta yozmaslik uchun quyidagi tugma orqali telefon raqamingizni 1 bosishda ulashishingiz mumkin:"
+                            : '',
+                        '<i>Buyurtmangiz holati o‘zgarganda ham shu yerda xabar beramiz.</i>'
+                    ].filter(Boolean).join('\n'), replyExtra);
+                } else {
+                    await sendMessage(chatId, `❌ ${escapeHtml(result?.error || 'Kirish kodi noto‘g‘ri yoki eskirgan.')}`);
+                }
+                return;
+            }
+
             if (!(await hasOwner())) {
                 const name = [message.from?.first_name, message.from?.last_name].filter(Boolean).join(' ');
                 await ensureAdmin(chatId, name || message.from?.username || 'Bot owner', 'first_start', true);
@@ -195,15 +384,18 @@ export const createTelegramBot = ({ token, ownerIds = [], envAdminIds = [], Admi
 
             await sendMessage(chatId, [
                 '<b>999 Premium Tools bot</b>',
-                `Sizning chat ID: <code>${chatId}</code>`,
+                'Professional zargarlik uskunalari va asboblari do‘koni!',
                 '',
-                "Admin bo'lish uchun bot yaratuvchisiga shu Chat ID ni yuboring."
+                '🌐 Sayt: https://999premiumtools.com',
+                '📞 Telefon: +998 93 595 90 90',
+                '📍 Manzil: Toshkent, Chilonzor 12-kvartal, 1-dom',
+                `🆔 Sizning Chat ID: <code>${chatId}</code>`
             ].join('\n'));
             return;
         }
-        
+
         if (!(await isAdmin(chatId))) {
-            await sendMessage(chatId, `Bu bot faqat adminlar uchun. Sizning Chat ID: <code>${chatId}</code>. ID ni yaratuvchiga yuboring.`);
+            await sendMessage(chatId, `999 Premium Tools botiga xush kelibsiz! Saytimiz: https://999premiumtools.com\nSizning Chat ID: <code>${chatId}</code>`);
             return;
         }
 
@@ -299,7 +491,7 @@ export const createTelegramBot = ({ token, ownerIds = [], envAdminIds = [], Admi
 
             await ensureAdmin(newAdminId, name || 'Admin', chatId);
             await sendMessage(chatId, `✅ Yangi admin muvaffaqiyatli qo'shildi!\nChat ID: <code>${escapeHtml(newAdminId)}</code>\nIsm: <b>${escapeHtml(name || 'Admin')}</b>`, { reply_markup: adminKeyboard });
-            
+
             try {
                 await sendMessage(newAdminId, "🎉 Siz 999 Premium Tools buyurtmalar botiga admin qilib qo'shildingiz! Endi sizga ham yangi buyurtmalar kelib turadi.", { reply_markup: adminKeyboard });
             } catch (err) {
@@ -328,6 +520,48 @@ export const createTelegramBot = ({ token, ownerIds = [], envAdminIds = [], Admi
         await sendMessage(chatId, "Noma'lum buyruq. Quyidagi menyu tugmalaridan foydalaning:", { reply_markup: adminKeyboard });
     };
 
+    const handleCallbackQuery = async (callbackQuery) => {
+        if (!callbackQuery?.id || !callbackQuery?.data) return;
+        const data = String(callbackQuery.data);
+        const chatId = String(callbackQuery.message?.chat?.id || callbackQuery.from?.id || '');
+
+        if (data.startsWith('order_status:')) {
+            if (!(await isAdmin(chatId))) {
+                await answerCallbackQuery(callbackQuery.id, 'Faqat adminlar statusni o‘zgartira oladi.', true);
+                return;
+            }
+
+            const [, orderIdStr, nextStatus] = data.split(':');
+            const orderId = Number(orderIdStr);
+            if (!orderId || !nextStatus || !onAdminOrderStatusChange) {
+                await answerCallbackQuery(callbackQuery.id, 'Buyruqni bajarib bo‘lmadi.', true);
+                return;
+            }
+
+            const adminName = [callbackQuery.from?.first_name, callbackQuery.from?.last_name].filter(Boolean).join(' ')
+                || callbackQuery.from?.username
+                || 'Admin';
+
+            const result = await onAdminOrderStatusChange({ orderId, status: nextStatus, adminName });
+            if (!result?.ok || !result?.order) {
+                await answerCallbackQuery(callbackQuery.id, result?.error || 'Xatolik yuz berdi', true);
+                return;
+            }
+
+            const statusLabel = ORDER_STATUS_DISPLAY[nextStatus] || nextStatus;
+            await answerCallbackQuery(callbackQuery.id, `Buyurtma #${orderId}: ${statusLabel}`);
+
+            await updateOrderMessages(result.order);
+
+            if (result.customerTelegramChatId) {
+                await notifyCustomerOrderStatus(result.customerTelegramChatId, result.order);
+            }
+            return;
+        }
+
+        await answerCallbackQuery(callbackQuery.id);
+    };
+
     const sendPhoto = async (chatId, photoUrl, caption, extra = {}) => request('sendPhoto', {
         chat_id: chatId,
         photo: photoUrl,
@@ -340,6 +574,25 @@ export const createTelegramBot = ({ token, ownerIds = [], envAdminIds = [], Admi
         if (!message) return;
         const chatId = String(message.chat.id);
         const text = (message.text || message.caption || '').trim();
+
+        // Save customer's 1-tap shared phone number to their linked website account
+        if (message.contact?.phone_number && onCustomerTelegramContact) {
+            const contactUserId = message.contact.user_id;
+            if (!contactUserId || String(contactUserId) === String(message.from?.id || chatId)) {
+                const saved = await onCustomerTelegramContact({
+                    chatId,
+                    phoneNumber: message.contact.phone_number
+                });
+                if (saved?.ok) {
+                    await sendMessage(
+                        chatId,
+                        `✅ <b>Telefon raqamingiz saqlandi:</b> <code>${escapeHtml(saved.phone)}</code>\nEndi buyurtma va chatda avtomatik to‘ldiriladi.`,
+                        { reply_markup: { remove_keyboard: true } }
+                    );
+                    return;
+                }
+            }
+        }
 
         // Check if this is an admin replying directly to a customer chat notification!
         if (message.reply_to_message && text && !text.startsWith('/') && onAdminChatReply) {
@@ -390,13 +643,15 @@ export const createTelegramBot = ({ token, ownerIds = [], envAdminIds = [], Admi
                 const response = await request('getUpdates', {
                     offset,
                     timeout: 25,
-                    allowed_updates: ['message']
+                    allowed_updates: ['message', 'callback_query']
                 });
 
                 for (const update of response.result || []) {
                     offset = update.update_id + 1;
                     if (update.message) {
                         await handleIncomingMessage(update.message);
+                    } else if (update.callback_query) {
+                        await handleCallbackQuery(update.callback_query);
                     }
                 }
             } catch (error) {
@@ -415,19 +670,72 @@ export const createTelegramBot = ({ token, ownerIds = [], envAdminIds = [], Admi
         notifyOrder: async (order) => {
             const adminIds = await getAllAdminIds();
             const text = formatOrderMessage(order);
+            const replyMarkup = buildOrderInlineKeyboard(order);
+            const refs = [];
             let sent = 0;
 
             for (const chatId of adminIds) {
                 try {
-                    await sendMessage(chatId, text);
+                    const res = await sendMessage(chatId, text, { reply_markup: replyMarkup });
+                    if (res?.result?.message_id) {
+                        refs.push({ chat_id: String(chatId), message_id: res.result.message_id });
+                    }
                     sent += 1;
                 } catch (error) {
                     console.error(`Failed to notify Telegram admin ${chatId}:`, error.message);
                 }
             }
 
-            return { sent, skipped: adminIds.length === 0 };
+            return { sent, refs, skipped: adminIds.length === 0 };
         },
+        updateOrderMessages,
+        notifyCustomerOrderStatus,
+        notifyAdminsCustomerConfirmed: async (order) => {
+            const adminIds = await getAllAdminIds();
+            const text = `<b>🏁 Mijoz buyurtma #${order.id} yetib kelganini tasdiqladi!</b>\nMijoz: ${escapeHtml(order.customer_name || '')} (${escapeHtml(order.customer_phone || '')})`;
+            let sent = 0;
+            for (const chatId of adminIds) {
+                try {
+                    await sendMessage(chatId, text);
+                    sent += 1;
+                } catch {
+                    // non-fatal
+                }
+            }
+            return { sent };
+        },
+        notifyAdminsPasswordResetCode: async (user, code) => {
+            const adminIds = await getAllAdminIds();
+            const text = [
+                '<b>🔑 Parolni tiklash so‘rovi</b>',
+                `Mijoz: ${escapeHtml([user.first_name, user.last_name].filter(Boolean).join(' ') || 'Mijoz')}`,
+                `Email: <code>${escapeHtml(user.email || '')}</code>`,
+                user.phone ? `Telefon: <code>${escapeHtml(user.phone)}</code>` : '',
+                `Kod: <code>${escapeHtml(code)}</code> (15 daqiqa amal qiladi)`,
+                '',
+                '<i>Mijoz bilan bog‘lanib ushbu kodni yetkazing.</i>'
+            ].filter(Boolean).join('\n');
+            let sent = 0;
+            for (const chatId of adminIds) {
+                try {
+                    await sendMessage(chatId, text);
+                    sent += 1;
+                } catch {
+                    // non-fatal
+                }
+            }
+            return { sent };
+        },
+        sendDirectMessage: async (chatId, text) => {
+            try {
+                await sendMessage(chatId, text);
+                return { sent: true };
+            } catch (error) {
+                console.warn(`Direct Telegram send failed for ${chatId}:`, error.message);
+                return { sent: false };
+            }
+        },
+        getBotUsername,
         notifyChatMessage: async (session, message) => {
             const adminIds = await getAllAdminIds();
             const caption = formatChatNotification(session, message);
@@ -487,12 +795,16 @@ export const createTelegramBot = ({ token, ownerIds = [], envAdminIds = [], Admi
                 await handleIncomingMessage(update.message);
                 return { handled: true };
             }
+            if (update?.callback_query) {
+                await handleCallbackQuery(update.callback_query);
+                return { handled: true };
+            }
             return { handled: false };
         },
         setWebhook: async (url, secretToken) => {
             const payload = {
                 url,
-                allowed_updates: ['message'],
+                allowed_updates: ['message', 'callback_query'],
                 drop_pending_updates: false
             };
             if (secretToken) payload.secret_token = secretToken;
@@ -510,4 +822,3 @@ export const getTelegramConfig = () => ({
     ownerIds: parseIdList(process.env.TELEGRAM_BOT_OWNER_IDS),
     envAdminIds: parseIdList(process.env.TELEGRAM_ADMIN_CHAT_IDS)
 });
-

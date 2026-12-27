@@ -6,8 +6,16 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import { connectDB } from './db.js';
 import crypto from 'crypto';
-import { User, Category, Product, Review, CarouselItem, VisitStat, Order, TelegramAdmin, MediaAsset, ChatSession, ChatMessage } from './models.js';
-import { getNextId, handleTelegramAdminChatReply, legacyHashPassword } from './helpers.js';
+import { User, Category, Product, Review, CarouselItem, VisitStat, Order, TelegramAdmin, MediaAsset, ChatSession, ChatMessage, AuthCode } from './models.js';
+import {
+    getNextId,
+    handleTelegramAdminChatReply,
+    handleTelegramOrderStatusChange,
+    handleTelegramCustomerAuth,
+    handleTelegramCustomerContact,
+    legacyHashPassword,
+    normalizePhone
+} from './helpers.js';
 import { createTelegramBot, getTelegramConfig } from './telegramBot.js';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -53,8 +61,11 @@ const toSafeUser = (user) => {
     if (!user) return null;
     const obj = typeof user.toObject === 'function' ? user.toObject() : { ...user };
     delete obj.password;
+    delete obj.two_fa_password;
     delete obj.__v;
     delete obj._id;
+    obj.two_fa_enabled = Boolean(obj.two_fa_enabled);
+    obj.two_fa_hint = obj.two_fa_hint || '';
     return obj;
 };
 
@@ -120,13 +131,47 @@ const telegramBot = createTelegramBot({
     ...getTelegramConfig(),
     AdminModel: TelegramAdmin,
     getNextId,
-    onAdminChatReply: handleTelegramAdminChatReply
+    onAdminChatReply: handleTelegramAdminChatReply,
+    onAdminOrderStatusChange: handleTelegramOrderStatusChange,
+    onCustomerTelegramAuth: handleTelegramCustomerAuth,
+    onCustomerTelegramContact: handleTelegramCustomerContact
 });
+
+// Helper to find user by email OR normalized phone number
+const findUserByIdentifier = async (identifier) => {
+    const raw = String(identifier || '').trim();
+    if (!raw) return null;
+    if (raw.includes('@')) {
+        return User.findOne({ email: raw.toLowerCase() });
+    }
+    const digits = normalizePhone(raw);
+    if (!digits) return null;
+    const suffix = digits.length >= 9 ? digits.slice(-9) : digits;
+    const candidates = await User.find({ phone: { $exists: true, $ne: '' } });
+    return candidates.find((u) => {
+        const uDigits = normalizePhone(u.phone);
+        return uDigits === digits || (uDigits.length >= 9 && uDigits.slice(-9) === suffix);
+    }) || null;
+};
+
+const isOrderOwnedByUser = (order, user) => {
+    if (!order || !user) return false;
+    if (order.user_id && order.user_id === user.id) return true;
+    const uPhone = normalizePhone(user.phone);
+    const oPhone = normalizePhone(order.customer_phone);
+    if (uPhone && oPhone && (uPhone === oPhone || (uPhone.length >= 9 && oPhone.length >= 9 && uPhone.slice(-9) === oPhone.slice(-9)))) {
+        return true;
+    }
+    const uTg = String(user.telegram || '').replace(/^@/, '').toLowerCase().trim();
+    const oTg = String(order.customer_telegram || '').replace(/^@/, '').toLowerCase().trim();
+    if (uTg && oTg && uTg === oTg) return true;
+    return false;
+};
 
 // ==================== USER ROUTES ====================
 app.post('/api/users/register', async (req, res) => {
     try {
-        const { email, first_name, last_name, firstName, lastName, password } = req.body || {};
+        const { email, first_name, last_name, firstName, lastName, password, phone, telegram, company_name, companyName } = req.body || {};
         const cleanEmail = String(email || '').trim().toLowerCase();
         if (!cleanEmail || !password) {
             return res.status(400).json({ error: 'Email and password are required' });
@@ -141,6 +186,9 @@ app.post('/api/users/register', async (req, res) => {
             email: cleanEmail,
             first_name: String(first_name || firstName || '').trim(),
             last_name: String(last_name || lastName || '').trim(),
+            phone: String(phone || '').trim(),
+            telegram: String(telegram || '').trim(),
+            company_name: String(company_name || companyName || '').trim(),
             password: hashedPassword,
             role
         });
@@ -154,12 +202,12 @@ app.post('/api/users/register', async (req, res) => {
 
 app.post('/api/users/login', async (req, res) => {
     try {
-        const { email, password } = req.body || {};
-        const cleanEmail = String(email || '').trim().toLowerCase();
-        if (!cleanEmail || !password) {
+        const { email, identifier, password } = req.body || {};
+        const rawIdentifier = String(identifier || email || '').trim();
+        if (!rawIdentifier || !password) {
             return res.status(401).json({ error: 'Invalid credentials' });
         }
-        const user = await User.findOne({ email: cleanEmail });
+        const user = await findUserByIdentifier(rawIdentifier);
         if (!user) return res.status(401).json({ error: 'Invalid credentials' });
 
         let isValid = false;
@@ -178,6 +226,423 @@ app.post('/api/users/login', async (req, res) => {
         if (!isValid) return res.status(401).json({ error: 'Invalid credentials' });
         const safe = toSafeUser(user);
         res.json({ ...safe, token: signToken(safe) });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// ==================== TELEGRAM 1-CLICK AUTH & PASSWORD RESET ====================
+app.post('/api/auth/telegram/init', async (req, res) => {
+    try {
+        const code = crypto.randomBytes(8).toString('hex');
+        const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+        const authCode = new AuthCode({
+            code,
+            type: 'telegram_login',
+            status: 'pending',
+            expires_at: expiresAt
+        });
+        await authCode.save();
+
+        const botUsername = await telegramBot.getBotUsername();
+        const botUrl = botUsername ? `https://t.me/${botUsername}?start=auth_${code}` : '';
+        res.json({ code, botUsername, botUrl, expiresAt });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+app.get('/api/auth/telegram/status/:code', async (req, res) => {
+    try {
+        const code = String(req.params.code || '').trim();
+        const authCode = await AuthCode.findOne({ code, type: 'telegram_login' });
+        if (!authCode) return res.status(404).json({ error: 'Code not found' });
+        if (authCode.expires_at < new Date() && authCode.status === 'pending') {
+            return res.status(410).json({ status: 'expired' });
+        }
+
+        if (authCode.status === 'approved' && authCode.user_id) {
+            const user = await User.findOne({ id: authCode.user_id });
+            if (!user) return res.status(404).json({ error: 'User not found' });
+
+            // If Two-Step Verification (2FA) is enabled, pause before issuing JWT
+            if (user.two_fa_enabled && user.two_fa_password) {
+                res.set('Cache-Control', 'no-store');
+                return res.json({
+                    status: 'requires_2fa',
+                    hint: user.two_fa_hint || '',
+                    firstName: user.first_name || ''
+                });
+            }
+
+            authCode.status = 'used';
+            await authCode.save();
+            const safe = toSafeUser(user);
+            res.set('Cache-Control', 'no-store');
+            return res.json({ status: 'approved', user: { ...safe, token: signToken(safe) } });
+        }
+
+        res.set('Cache-Control', 'no-store');
+        res.json({ status: authCode.status });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// Verify optional Two-Step Verification (2FA second password) after Telegram approval
+app.post('/api/auth/telegram/verify-2fa', async (req, res) => {
+    try {
+        const { code, password } = req.body || {};
+        const cleanCode = String(code || '').trim();
+        if (!cleanCode || !password) {
+            return res.status(400).json({ error: 'Kod va ikki bosqichli parol talab qilinadi.' });
+        }
+
+        const authCode = await AuthCode.findOne({
+            code: cleanCode,
+            type: 'telegram_login',
+            status: 'approved'
+        });
+        if (!authCode || authCode.expires_at < new Date() || !authCode.user_id) {
+            return res.status(404).json({ error: 'Kirish sessiyasi eskirgan. Qaytadan Telegram orqali kiring.' });
+        }
+
+        const user = await User.findOne({ id: authCode.user_id });
+        if (!user || !user.two_fa_password) {
+            return res.status(404).json({ error: 'Foydalanuvchi topilmadi.' });
+        }
+
+        const isValid = await bcrypt.compare(String(password), user.two_fa_password);
+        if (!isValid) {
+            return res.status(401).json({ error: 'Ikki bosqichli parol noto‘g‘ri.' });
+        }
+
+        authCode.status = 'used';
+        await authCode.save();
+
+        const safe = toSafeUser(user);
+        res.json({ user: { ...safe, token: signToken(safe) } });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+app.post('/api/auth/forgot-password', async (req, res) => {
+    try {
+        const { identifier } = req.body || {};
+        const user = await findUserByIdentifier(identifier);
+        if (!user) {
+            return res.status(404).json({ error: 'Ushbu email yoki telefon raqam topilmadi.' });
+        }
+
+        const code = String(Math.floor(100000 + Math.random() * 900000));
+        const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
+        const authCode = new AuthCode({
+            code,
+            type: 'password_reset',
+            status: 'pending',
+            user_id: user.id,
+            email: user.email,
+            phone: user.phone || '',
+            expires_at: expiresAt
+        });
+        await authCode.save();
+
+        let sentToTelegram = false;
+        if (user.telegram_chat_id) {
+            const r = await telegramBot.sendDirectMessage(
+                user.telegram_chat_id,
+                `<b>🔑 999 Premium Tools — Parolni tiklash kodi</b>\n\nTasdiqlash kodi: <code>${code}</code>\n\n<i>Kod 15 daqiqa amal qiladi. Agar bu so‘rovni siz yubormagan bo‘lsangiz, e'tibor bermang.</i>`
+            );
+            sentToTelegram = Boolean(r?.sent);
+        }
+
+        if (!sentToTelegram) {
+            await telegramBot.notifyAdminsPasswordResetCode(user, code);
+        }
+
+        res.json({ ok: true, sentToTelegram });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+app.post('/api/auth/reset-password', async (req, res) => {
+    try {
+        const { identifier, code, newPassword } = req.body || {};
+        const cleanCode = String(code || '').trim();
+        if (!identifier || !cleanCode || !newPassword || String(newPassword).length < 4) {
+            return res.status(400).json({ error: 'Barcha maydonlarni to‘g‘ri to‘ldiring (parol kamida 4 ta belgi).' });
+        }
+
+        const user = await findUserByIdentifier(identifier);
+        if (!user) return res.status(404).json({ error: 'Foydalanuvchi topilmadi.' });
+
+        const authCode = await AuthCode.findOne({
+            code: cleanCode,
+            type: 'password_reset',
+            status: 'pending',
+            user_id: user.id
+        });
+        if (!authCode || authCode.expires_at < new Date()) {
+            return res.status(400).json({ error: 'Kod noto‘g‘ri yoki muddati tugagan.' });
+        }
+
+        user.password = await bcrypt.hash(String(newPassword), 10);
+        await user.save();
+
+        authCode.status = 'used';
+        await authCode.save();
+
+        const safe = toSafeUser(user);
+        res.json({ user: { ...safe, token: signToken(safe) } });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// ==================== CLIENT PROFILE & CLOUD SYNC ROUTES ====================
+app.get('/api/profile', requireAuth, async (req, res) => {
+    try {
+        const user = await User.findOne({ id: req.user.id });
+        if (!user) return res.status(404).json({ error: 'User not found' });
+        res.set('Cache-Control', 'no-store');
+        res.json(toSafeUser(user));
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+app.put('/api/profile', requireAuth, async (req, res) => {
+    try {
+        const {
+            firstName, first_name,
+            lastName, last_name,
+            phone,
+            telegram,
+            companyName, company_name,
+            savedAddresses, saved_addresses
+        } = req.body || {};
+
+        const user = await User.findOne({ id: req.user.id });
+        if (!user) return res.status(404).json({ error: 'User not found' });
+
+        if (firstName !== undefined || first_name !== undefined) {
+            user.first_name = String(firstName ?? first_name).trim().slice(0, 80);
+        }
+        if (lastName !== undefined || last_name !== undefined) {
+            user.last_name = String(lastName ?? last_name).trim().slice(0, 80);
+        }
+        if (phone !== undefined) {
+            user.phone = String(phone).trim().slice(0, 40);
+        }
+        if (telegram !== undefined) {
+            user.telegram = String(telegram).trim().slice(0, 80);
+        }
+        if (companyName !== undefined || company_name !== undefined) {
+            user.company_name = String(companyName ?? company_name).trim().slice(0, 120);
+        }
+        if (Array.isArray(savedAddresses) || Array.isArray(saved_addresses)) {
+            const rawList = savedAddresses ?? saved_addresses;
+            user.saved_addresses = rawList
+                .filter((a) => a && String(a.address || '').trim())
+                .slice(0, 10)
+                .map((a, idx) => ({
+                    id: String(a.id || `addr_${Date.now()}_${idx}`),
+                    label: String(a.label || '').trim().slice(0, 40),
+                    address: String(a.address || '').trim().slice(0, 300),
+                    is_default: Boolean(a.is_default ?? a.isDefault)
+                }));
+        }
+
+        await user.save();
+        res.json(toSafeUser(user));
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// Manage Two-Step Verification (2FA second password) from /profile settings
+app.put('/api/profile/2fa', requireAuth, async (req, res) => {
+    try {
+        const { enabled, currentPassword, newPassword, hint } = req.body || {};
+        const user = await User.findOne({ id: req.user.id });
+        if (!user) return res.status(404).json({ error: 'User not found' });
+
+        // If 2FA is already enabled, require the current 2FA password to change or disable it
+        if (user.two_fa_enabled && user.two_fa_password) {
+            if (!currentPassword) {
+                return res.status(400).json({ error: 'Joriy ikki bosqichli parolni kiriting.' });
+            }
+            const ok = await bcrypt.compare(String(currentPassword), user.two_fa_password);
+            if (!ok) {
+                return res.status(401).json({ error: 'Joriy ikki bosqichli parol noto‘g‘ri.' });
+            }
+        }
+
+        if (enabled) {
+            if (!newPassword || String(newPassword).length < 4) {
+                return res.status(400).json({ error: 'Parol kamida 4 ta belgidan iborat bo‘lishi kerak.' });
+            }
+            user.two_fa_enabled = true;
+            user.two_fa_password = await bcrypt.hash(String(newPassword), 10);
+            user.two_fa_hint = String(hint || '').trim().slice(0, 80);
+        } else {
+            user.two_fa_enabled = false;
+            user.two_fa_password = '';
+            user.two_fa_hint = '';
+        }
+
+        await user.save();
+        res.json(toSafeUser(user));
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+app.put('/api/profile/sync', requireAuth, async (req, res) => {
+    try {
+        const { favourites, cart } = req.body || {};
+        const update = {};
+        if (Array.isArray(favourites)) {
+            update.favourites = Array.from(new Set(favourites.map(Number).filter((n) => Number.isFinite(n) && n > 0)));
+        }
+        if (Array.isArray(cart)) {
+            update.cart = cart
+                .filter((i) => i && Number(i.productId) > 0)
+                .slice(0, 200)
+                .map((i) => ({
+                    productId: Number(i.productId),
+                    quantity: Math.max(1, Number(i.quantity || 1)),
+                    amountGrams: i.amountGrams !== undefined ? Math.max(1, Number(i.amountGrams)) : undefined
+                }));
+        }
+
+        const user = await User.findOneAndUpdate(
+            { id: req.user.id },
+            { $set: update },
+            { new: true }
+        );
+        if (!user) return res.status(404).json({ error: 'User not found' });
+        res.json({ ok: true, favourites: user.favourites || [], cart: user.cart || [] });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+app.get('/api/profile/orders', requireAuth, async (req, res) => {
+    try {
+        const user = await User.findOne({ id: req.user.id }).lean();
+        if (!user) return res.status(404).json({ error: 'User not found' });
+
+        const allOrders = await Order.find()
+            .select('-telegram_refs -__v -_id')
+            .sort({ created_at: -1 })
+            .limit(500)
+            .lean();
+
+        const myOrders = allOrders.filter((order) => isOrderOwnedByUser(order, user));
+        res.set('Cache-Control', 'no-store');
+        res.json(myOrders);
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+app.post('/api/profile/orders/:id/confirm', requireAuth, async (req, res) => {
+    try {
+        const orderId = Number(req.params.id);
+        const user = await User.findOne({ id: req.user.id }).lean();
+        const order = await Order.findOne({ id: orderId });
+        if (!order) return res.status(404).json({ error: 'Buyurtma topilmadi.' });
+        if (!isOrderOwnedByUser(order, user)) {
+            return res.status(403).json({ error: 'Bu buyurtma sizga tegishli emas.' });
+        }
+        if (!['delivered', 'shipped', 'completed'].includes(order.status)) {
+            return res.status(400).json({ error: 'Buyurtma hali yo‘lga chiqmagan yoki yetkazilmagan.' });
+        }
+
+        order.status = 'completed';
+        order.customer_confirmed = true;
+        order.customer_confirmed_at = new Date();
+        order.status_history = Array.isArray(order.status_history) ? order.status_history : [];
+        order.status_history.push({
+            status: 'completed',
+            changed_by: user.first_name || 'Mijoz',
+            at: order.customer_confirmed_at
+        });
+        await order.save();
+
+        try {
+            await telegramBot.updateOrderMessages(order);
+            await telegramBot.notifyAdminsCustomerConfirmed(order);
+        } catch (err) {
+            console.warn('Order confirmation Telegram notify error:', err.message);
+        }
+
+        const safeOrder = order.toObject();
+        delete safeOrder.telegram_refs;
+        delete safeOrder.__v;
+        delete safeOrder._id;
+        res.json({ order: safeOrder });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+app.get('/api/profile/chats', requireAuth, async (req, res) => {
+    try {
+        const user = await User.findOne({ id: req.user.id }).lean();
+        if (!user) return res.status(404).json({ error: 'User not found' });
+
+        const uPhone = normalizePhone(user.phone);
+        const uTg = String(user.telegram || '').replace(/^@/, '').toLowerCase().trim();
+        const sessions = await ChatSession.find()
+            .select('-__v -_id')
+            .sort({ last_message_at: -1 })
+            .limit(300)
+            .lean();
+
+        const mine = sessions.filter((s) => {
+            if (s.user_id && s.user_id === user.id) return true;
+            const sPhone = normalizePhone(s.customer_phone);
+            if (uPhone && sPhone && (uPhone === sPhone || (uPhone.length >= 9 && sPhone.length >= 9 && uPhone.slice(-9) === sPhone.slice(-9)))) {
+                return true;
+            }
+            const sTg = String(s.customer_telegram || '').replace(/^@/, '').toLowerCase().trim();
+            if (uTg && sTg && uTg === sTg) return true;
+            return false;
+        });
+
+        res.set('Cache-Control', 'no-store');
+        res.json(mine);
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+app.get('/api/profile/chats/:sessionId/messages', requireAuth, async (req, res) => {
+    try {
+        const sessionId = Number(req.params.sessionId);
+        const user = await User.findOne({ id: req.user.id }).lean();
+        const session = await ChatSession.findOne({ id: sessionId }).lean();
+        if (!session) return res.status(404).json({ error: 'Chat not found' });
+
+        const uPhone = normalizePhone(user.phone);
+        const sPhone = normalizePhone(session.customer_phone);
+        const uTg = String(user.telegram || '').replace(/^@/, '').toLowerCase().trim();
+        const sTg = String(session.customer_telegram || '').replace(/^@/, '').toLowerCase().trim();
+        const owned = (session.user_id && session.user_id === user.id)
+            || (uPhone && sPhone && uPhone.slice(-9) === sPhone.slice(-9))
+            || (uTg && sTg && uTg === sTg);
+        if (!owned) return res.status(403).json({ error: 'Forbidden' });
+
+        const messages = await ChatMessage.find({ session_id: sessionId })
+            .select('-telegram_refs -__v -_id')
+            .sort({ id: 1 })
+            .lean();
+        res.set('Cache-Control', 'no-store');
+        res.json({ session, messages });
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
@@ -604,7 +1069,7 @@ app.delete('/api/reviews/:id', requireRole('moderator', 'admin', 'super_admin'),
 // ==================== ORDER ROUTES ====================
 app.post('/api/orders', async (req, res) => {
     try {
-        const { customerName, customerPhone, customerTelegram, message, items } = req.body;
+        const { customerName, customerPhone, customerTelegram, deliveryAddress, message, items } = req.body;
 
         if (!customerName || !customerPhone || !Array.isArray(items) || items.length === 0) {
             return res.status(400).json({ error: 'Customer name, phone and order items are required' });
@@ -622,26 +1087,73 @@ app.post('/api/orders', async (req, res) => {
             return res.status(400).json({ error: 'Order items are invalid' });
         }
 
+        const authUser = await resolveAuthUser(req);
         const id = await getNextId(Order);
         const order = new Order({
             id,
+            user_id: authUser?.id || '',
             customer_name: customerName,
             customer_phone: customerPhone,
             customer_telegram: customerTelegram || '',
+            delivery_address: String(deliveryAddress || '').trim().slice(0, 300),
             message: message || '',
-            items: normalizedItems
+            items: normalizedItems,
+            status: 'new',
+            status_history: [{ status: 'new', changed_by: authUser?.first_name || 'Mijoz', at: new Date() }]
         });
 
         await order.save();
 
-        let telegram = { sent: 0, skipped: true };
+        let telegram = { sent: 0, refs: [], skipped: true };
         try {
             telegram = await telegramBot.notifyOrder(order);
+            if (Array.isArray(telegram?.refs) && telegram.refs.length > 0) {
+                order.telegram_refs = telegram.refs;
+                await order.save();
+            }
         } catch (notifyError) {
             console.error('Telegram order notification error:', notifyError);
         }
 
-        res.json({ order, telegram });
+        const safeOrder = order.toObject();
+        delete safeOrder.telegram_refs;
+        delete safeOrder.__v;
+        delete safeOrder._id;
+
+        res.json({ order: safeOrder, telegram: { sent: telegram.sent || 0, skipped: Boolean(telegram.skipped) } });
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+// Public anonymized recent orders feed (NEVER exposes customer name, phone, telegram, or address)
+app.get('/api/orders/recent', async (req, res) => {
+    try {
+        const rawLimit = Number(req.query.limit || 5);
+        const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.round(rawLimit), 1), 12) : 5;
+
+        const orders = await Order.find({ status: { $ne: 'cancelled' } })
+            .select('id status customer_confirmed created_at items -_id')
+            .sort({ created_at: -1 })
+            .limit(limit)
+            .lean();
+
+        const anonymized = orders.map((order) => ({
+            id: order.id,
+            status: order.status || 'new',
+            customer_confirmed: Boolean(order.customer_confirmed),
+            created_at: order.created_at,
+            items_count: Array.isArray(order.items) ? order.items.length : 0,
+            items: (order.items || []).slice(0, 4).map((item) => ({
+                product_name: item.product_name,
+                unit: item.unit || 'piece',
+                quantity: item.quantity || 1,
+                amount_grams: item.amount_grams
+            }))
+        }));
+
+        res.set('Cache-Control', 'no-store');
+        res.json(anonymized);
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
@@ -649,8 +1161,37 @@ app.post('/api/orders', async (req, res) => {
 
 app.get('/api/orders', requireRole('admin', 'super_admin'), async (req, res) => {
     try {
-        const orders = await Order.find().sort({ created_at: -1 });
+        const orders = await Order.find().select('-telegram_refs -__v').sort({ created_at: -1 }).lean();
         res.json(orders);
+    } catch (error) {
+        res.status(500).json({ error: error.message });
+    }
+});
+
+app.patch('/api/orders/:id/status', requireRole('admin', 'super_admin'), async (req, res) => {
+    try {
+        const orderId = Number(req.params.id);
+        const { status } = req.body || {};
+        const adminName = [req.user.first_name, req.user.last_name].filter(Boolean).join(' ') || req.user.email || 'Admin';
+        const result = await handleTelegramOrderStatusChange({ orderId, status, adminName });
+        if (!result?.ok) {
+            return res.status(400).json({ error: result?.error || 'Could not update status' });
+        }
+
+        try {
+            await telegramBot.updateOrderMessages(result.order);
+            if (result.customerTelegramChatId) {
+                await telegramBot.notifyCustomerOrderStatus(result.customerTelegramChatId, result.order);
+            }
+        } catch (err) {
+            console.warn('Order status Telegram sync warning:', err.message);
+        }
+
+        const safeOrder = result.order.toObject();
+        delete safeOrder.telegram_refs;
+        delete safeOrder.__v;
+        delete safeOrder._id;
+        res.json({ order: safeOrder });
     } catch (error) {
         res.status(500).json({ error: error.message });
     }
@@ -728,6 +1269,8 @@ app.post('/api/chats/messages', async (req, res) => {
             return res.status(429).json({ error: 'Juda tez yozilyapti. Bir necha soniyadan keyin urinib ko\'ring.' });
         }
 
+        const authUser = await resolveAuthUser(req);
+
         let session = null;
         if (sessionToken) {
             session = await ChatSession.findOne({ session_token: String(sessionToken) });
@@ -741,6 +1284,7 @@ app.post('/api/chats/messages', async (req, res) => {
             session = new ChatSession({
                 id: sessionId,
                 session_token: crypto.randomBytes(18).toString('hex'),
+                user_id: authUser?.id || '',
                 customer_name: cleanName || 'Mehmon',
                 customer_phone: cleanPhone,
                 customer_telegram: cleanTg,
@@ -750,6 +1294,7 @@ app.post('/api/chats/messages', async (req, res) => {
                 unread_customer: 0
             });
         } else {
+            if (authUser?.id && !session.user_id) session.user_id = authUser.id;
             if (customerName) session.customer_name = String(customerName).trim().slice(0, 80);
             if (customerPhone) session.customer_phone = String(customerPhone).trim().slice(0, 40);
             if (customerTelegram) session.customer_telegram = String(customerTelegram).trim().slice(0, 80);

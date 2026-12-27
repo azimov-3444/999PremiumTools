@@ -130,10 +130,20 @@ const Navbar = ({ currentUser, onLogout, onNavigate, favouritesCount = 0, cartCo
 
               {currentUser ? (
                 <div className="ml-1 flex items-center gap-2 border-l border-outline-variant pl-3">
-                  <span className="flex items-center gap-1.5 text-sm font-semibold text-ink">
+                  <button
+                    type="button"
+                    onClick={() => handleNavigation('profile')}
+                    className={cn(
+                      'flex items-center gap-1.5 rounded-full px-3 py-1.5 text-sm font-semibold transition',
+                      isActive('profile')
+                        ? 'bg-primary-container text-primary-on-container'
+                        : 'text-ink hover:bg-surface-low'
+                    )}
+                    title={t.profile?.title || 'Shaxsiy kabinet'}
+                  >
                     <User className="size-4 text-ink-muted" />
-                    <span className="max-w-28 truncate">{currentUser.firstName}</span>
-                  </span>
+                    <span className="max-w-28 truncate">{currentUser.firstName || 'Profil'}</span>
+                  </button>
                   {['moderator', 'admin', 'super_admin'].includes(currentUser.role) && (
                     <Button variant="secondary" size="sm" onClick={() => handleNavigation('admin')}>
                       <Shield className="size-3.5" />
@@ -192,10 +202,14 @@ const Navbar = ({ currentUser, onLogout, onNavigate, favouritesCount = 0, cartCo
 
               {currentUser ? (
                 <div className="mt-2 flex flex-col gap-2 border-t border-outline-variant pt-3">
-                  <div className="flex items-center gap-2 px-4 py-1 text-sm font-semibold text-ink-muted">
-                    <User className="size-4" />
-                    <span>{currentUser.firstName} {currentUser.lastName}</span>
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleNavigation('profile')}
+                    className="flex min-h-11 items-center gap-2 rounded-2xl px-4 text-left text-sm font-semibold text-ink transition hover:bg-surface-low"
+                  >
+                    <User className="size-4 text-primary" />
+                    <span>{currentUser.firstName} {currentUser.lastName} · {t.profile?.title || 'Shaxsiy kabinet'}</span>
+                  </button>
                   {['moderator', 'admin', 'super_admin'].includes(currentUser.role) && (
                     <Button variant="secondary" size="md" onClick={() => handleNavigation('admin')} className="w-full justify-start">
                       <Shield className="size-4" />

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { ImageOff, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
 import { useLanguage } from '../i18n/LanguageContext';
 import { getProductImages } from '../utils/productImages';
@@ -14,6 +14,7 @@ const Cart = ({
   onSubmitOrder,
   onNavigate,
   products,
+  currentUser = null,
 }) => {
   const { t, language } = useLanguage();
   const [checkoutOpen, setCheckoutOpen] = useState(false);
@@ -23,8 +24,26 @@ const Cart = ({
     customerName: '',
     customerPhone: '',
     customerTelegram: '',
+    deliveryAddress: '',
     message: '',
   });
+
+  // Auto-fill checkout details from logged-in client profile
+  useEffect(() => {
+    if (!currentUser) return;
+    const defaultAddr =
+      (currentUser.savedAddresses || []).find((a) => a.isDefault)?.address ||
+      currentUser.savedAddresses?.[0]?.address ||
+      '';
+    setForm((prev) => ({
+      ...prev,
+      customerName:
+        prev.customerName || [currentUser.firstName, currentUser.lastName].filter(Boolean).join(' '),
+      customerPhone: prev.customerPhone || currentUser.phone || '',
+      customerTelegram: prev.customerTelegram || currentUser.telegram || '',
+      deliveryAddress: prev.deliveryAddress || defaultAddr,
+    }));
+  }, [currentUser, checkoutOpen]);
 
   const getProduct = (productId) =>
     products.find((product) => Number(product.id) === Number(productId));
@@ -79,6 +98,7 @@ const Cart = ({
         customerName: form.customerName.trim(),
         customerPhone: form.customerPhone.trim(),
         customerTelegram: form.customerTelegram.trim(),
+        deliveryAddress: form.deliveryAddress.trim(),
         message: form.message.trim(),
         items: orderItems.map((item) => ({
           productId: item.product.id,
@@ -324,6 +344,33 @@ const Cart = ({
                   placeholder="@username"
                 />
               </label>
+
+              <div className="flex flex-col gap-1.5">
+                <span className="text-sm font-semibold text-ink">
+                  {t.contact.address} ({t.common.optional})
+                </span>
+                {currentUser?.savedAddresses?.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5 pb-1">
+                    {currentUser.savedAddresses.map((addr) => (
+                      <button
+                        key={addr.id}
+                        type="button"
+                        onClick={() => handleFormChange('deliveryAddress', addr.address)}
+                        className="rounded-full border border-outline-variant bg-surface-low px-3 py-1 text-[11px] font-bold text-ink transition hover:border-gold hover:bg-gold-soft"
+                      >
+                        {addr.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                <input
+                  type="text"
+                  value={form.deliveryAddress}
+                  onChange={(event) => handleFormChange('deliveryAddress', event.target.value)}
+                  className="h-11 w-full rounded-xl border border-outline-variant bg-surface-lowest px-3.5 text-sm font-medium text-ink outline-none transition focus:border-primary/50 focus:ring-4 focus:ring-primary/10"
+                  placeholder={t.profile?.addressPlaceholder || "To'liq manzil yoki mo'ljal..."}
+                />
+              </div>
 
               <label className="flex flex-col gap-1.5">
                 <span className="text-sm font-semibold text-ink">

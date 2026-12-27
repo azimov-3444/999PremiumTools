@@ -85,6 +85,7 @@ const orderApi = axios.create({
     baseURL: ORDER_API_URL,
     timeout: 25000,
 });
+orderApi.interceptors.request.use(attachAuthHeader);
 
 // Deduplicate simultaneous identical GET requests (e.g. React StrictMode double effects)
 const inflightGets = new Map();
@@ -284,8 +285,24 @@ const convertCarouselItemToCamelCase = (item) => ({
 
 const convertUserToCamelCase = (user) => ({
     ...user,
-    firstName: user.first_name,
-    lastName: user.last_name,
+    firstName: user.first_name ?? user.firstName ?? '',
+    lastName: user.last_name ?? user.lastName ?? '',
+    phone: user.phone || '',
+    telegram: user.telegram || '',
+    telegramChatId: user.telegram_chat_id || user.telegramChatId || '',
+    companyName: user.company_name || user.companyName || '',
+    savedAddresses: Array.isArray(user.saved_addresses)
+        ? user.saved_addresses.map((a) => ({
+            id: a.id,
+            label: a.label || '',
+            address: a.address || '',
+            isDefault: Boolean(a.is_default ?? a.isDefault)
+        }))
+        : [],
+    favourites: Array.isArray(user.favourites) ? user.favourites : [],
+    cart: Array.isArray(user.cart) ? user.cart : [],
+    twoFaEnabled: Boolean(user.two_fa_enabled ?? user.twoFaEnabled),
+    twoFaHint: user.two_fa_hint ?? user.twoFaHint ?? '',
     registeredAt: user.created_at
 });
 
@@ -691,4 +708,87 @@ export const editChatMessage = async (messageId, payload) => {
 export const deleteChatMessage = async (messageId, payload) => {
     const res = await api.delete(`/chats/messages/${messageId}`, { data: payload });
     return res.data;
+};
+
+// ==================== CLIENT PROFILE, CLOUD SYNC & ORDERS API ====================
+
+export const getMyProfile = async () => {
+    const res = await api.get('/profile');
+    return convertUserToCamelCase(res.data);
+};
+
+export const updateMyProfile = async (profileData) => {
+    const res = await api.put('/profile', profileData);
+    return convertUserToCamelCase(res.data);
+};
+
+export const syncMyCloudData = async ({ favourites, cart }) => {
+    const res = await api.put('/profile/sync', { favourites, cart });
+    return res.data;
+};
+
+export const getMyOrders = async () => {
+    const res = await api.get('/profile/orders');
+    return res.data;
+};
+
+export const confirmOrderDelivered = async (orderId) => {
+    const res = await api.post(`/profile/orders/${orderId}/confirm`);
+    return res.data;
+};
+
+export const getMyChats = async () => {
+    const res = await api.get('/profile/chats');
+    return res.data;
+};
+
+export const getMyChatMessages = async (sessionId) => {
+    const res = await api.get(`/profile/chats/${sessionId}/messages`);
+    return res.data;
+};
+
+export const getRecentPublicOrders = async (limit = 5) => {
+    const res = await getPublic(`/orders/recent?limit=${limit}`);
+    return res.data;
+};
+
+export const initTelegramLogin = async () => {
+    const res = await api.post('/auth/telegram/init');
+    return res.data;
+};
+
+export const checkTelegramLoginStatus = async (code) => {
+    const res = await api.get(`/auth/telegram/status/${encodeURIComponent(code)}`);
+    if (res.data?.user?.token) {
+        setAuthToken(res.data.user.token);
+    }
+    return res.data?.user
+        ? { ...res.data, user: convertUserToCamelCase(res.data.user) }
+        : res.data;
+};
+
+export const requestPasswordReset = async (identifier) => {
+    const res = await api.post('/auth/forgot-password', { identifier });
+    return res.data;
+};
+
+export const resetPassword = async ({ identifier, code, newPassword }) => {
+    const res = await api.post('/auth/reset-password', { identifier, code, newPassword });
+    if (res.data?.user?.token) {
+        setAuthToken(res.data.user.token);
+    }
+    return res.data?.user ? convertUserToCamelCase(res.data.user) : null;
+};
+
+export const verifyTelegram2FA = async (code, password) => {
+    const res = await api.post('/auth/telegram/verify-2fa', { code, password });
+    if (res.data?.user?.token) {
+        setAuthToken(res.data.user.token);
+    }
+    return res.data?.user ? convertUserToCamelCase(res.data.user) : null;
+};
+
+export const updateMy2FA = async (payload) => {
+    const res = await api.put('/profile/2fa', payload);
+    return convertUserToCamelCase(res.data);
 };

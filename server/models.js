@@ -1,11 +1,34 @@
 import mongoose from 'mongoose';
 
+const SavedAddressSchema = new mongoose.Schema({
+    id: { type: String, required: true },
+    label: { type: String, default: '' },
+    address: { type: String, required: true },
+    is_default: { type: Boolean, default: false }
+}, { _id: false });
+
+const CloudCartItemSchema = new mongoose.Schema({
+    productId: { type: Number, required: true },
+    quantity: { type: Number, default: 1 },
+    amountGrams: Number
+}, { _id: false });
+
 const UserSchema = new mongoose.Schema({
     id: { type: String, required: true, unique: true }, // Mapped from Supabase UUID
     email: { type: String, required: true, unique: true },
     first_name: String,
     last_name: String,
     password: { type: String, required: true },
+    phone: { type: String, default: '' },
+    telegram: { type: String, default: '' },
+    telegram_chat_id: { type: String, default: '', index: true },
+    company_name: { type: String, default: '' },
+    saved_addresses: { type: [SavedAddressSchema], default: [] },
+    favourites: { type: [Number], default: [] },
+    cart: { type: [CloudCartItemSchema], default: [] },
+    two_fa_enabled: { type: Boolean, default: false },
+    two_fa_password: { type: String, default: '' },
+    two_fa_hint: { type: String, default: '' },
     role: { type: String, default: 'user', enum: ['user', 'moderator', 'admin', 'super_admin'] },
     created_at: { type: Date, default: Date.now }
 });
@@ -86,14 +109,36 @@ const OrderItemSchema = new mongoose.Schema({
     amount_grams: Number
 }, { _id: false });
 
+const OrderStatusHistorySchema = new mongoose.Schema({
+    status: { type: String, required: true },
+    changed_by: { type: String, default: '' },
+    at: { type: Date, default: Date.now }
+}, { _id: false });
+
+const TelegramRefSchema = new mongoose.Schema({
+    chat_id: String,
+    message_id: Number
+}, { _id: false });
+
 const OrderSchema = new mongoose.Schema({
     id: { type: Number, unique: true },
+    user_id: { type: String, default: '', index: true },
     customer_name: { type: String, required: true },
     customer_phone: { type: String, required: true },
     customer_telegram: String,
+    delivery_address: { type: String, default: '' },
     message: String,
     items: [OrderItemSchema],
-    status: { type: String, default: 'new', enum: ['new', 'contacted', 'done', 'cancelled'] },
+    status: {
+        type: String,
+        default: 'new',
+        enum: ['new', 'contacted', 'awaiting_confirmation', 'preparing', 'shipped', 'delivered', 'completed', 'done', 'cancelled']
+    },
+    handled_by: { type: String, default: '' },
+    status_history: { type: [OrderStatusHistorySchema], default: [] },
+    customer_confirmed: { type: Boolean, default: false },
+    customer_confirmed_at: { type: Date, default: null },
+    telegram_refs: { type: [TelegramRefSchema], default: [] },
     created_at: { type: Date, default: Date.now }
 });
 
@@ -123,11 +168,6 @@ const ChatProductSnapshotSchema = new mongoose.Schema({
     brand: String
 }, { _id: false });
 
-const TelegramRefSchema = new mongoose.Schema({
-    chat_id: String,
-    message_id: Number
-}, { _id: false });
-
 const ChatReactionSchema = new mongoose.Schema({
     emoji: { type: String, required: true },
     actor: { type: String, required: true }, // 'customer' | 'admin:<name>'
@@ -144,6 +184,7 @@ const ChatReplyToSchema = new mongoose.Schema({
 const ChatSessionSchema = new mongoose.Schema({
     id: { type: Number, required: true, unique: true },
     session_token: { type: String, required: true, unique: true, index: true },
+    user_id: { type: String, default: '', index: true },
     customer_name: { type: String, default: 'Mehmon' },
     customer_phone: { type: String, default: '' },
     customer_telegram: { type: String, default: '' },
@@ -173,6 +214,21 @@ const ChatMessageSchema = new mongoose.Schema({
     created_at: { type: Date, default: Date.now }
 });
 
+const AuthCodeSchema = new mongoose.Schema({
+    code: { type: String, required: true, unique: true, index: true },
+    type: { type: String, required: true, enum: ['telegram_login', 'password_reset'] },
+    status: { type: String, default: 'pending', enum: ['pending', 'approved', 'used'] },
+    user_id: { type: String, default: '' },
+    email: { type: String, default: '' },
+    phone: { type: String, default: '' },
+    telegram_chat_id: { type: String, default: '' },
+    telegram_username: { type: String, default: '' },
+    first_name: { type: String, default: '' },
+    last_name: { type: String, default: '' },
+    expires_at: { type: Date, required: true },
+    created_at: { type: Date, default: Date.now }
+});
+
 const CounterSchema = new mongoose.Schema({
     _id: { type: String, required: true },
     seq: { type: Number, default: 0 }
@@ -191,4 +247,5 @@ export const TelegramAdmin = mongoose.model('telegram_admins', TelegramAdminSche
 export const MediaAsset = mongoose.model('media_assets', MediaAssetSchema);
 export const ChatSession = mongoose.model('chat_sessions', ChatSessionSchema);
 export const ChatMessage = mongoose.model('chat_messages', ChatMessageSchema);
+export const AuthCode = mongoose.model('auth_codes', AuthCodeSchema);
 export const Counter = mongoose.model('counters', CounterSchema);

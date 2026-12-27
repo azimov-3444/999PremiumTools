@@ -20,6 +20,8 @@ const AdminPanel = lazy(() => import('./components/AdminPanel'));
 const ChatWidget = lazy(() => import('./components/ChatWidget'));
 const LegalPage = lazy(() => import('./components/LegalPage'));
 const NotFound = lazy(() => import('./components/NotFound'));
+const Profile = lazy(() => import('./components/Profile'));
+const RecentOrdersStrip = lazy(() => import('./components/RecentOrdersStrip'));
 
 const buildReviewSummaries = (reviewList) => {
   const summaryMap = new Map();
@@ -63,6 +65,8 @@ function AppContent() {
   const [productsLoading, setProductsLoading] = useState(() => !(readCache('products')?.length));
   const [adminDataLoaded, setAdminDataLoaded] = useState(false);
   const lastTrackedPathRef = useRef('');
+  const cloudHydratedForUserRef = useRef('');
+  const cloudSyncTimerRef = useRef(null);
 
   // Track page visits (skip admin panel, deduplicate React StrictMode double-effect)
   useEffect(() => {
@@ -134,6 +138,63 @@ function AppContent() {
   useEffect(() => {
     localStorage.setItem('cart', JSON.stringify(cart));
   }, [cart]);
+
+  // Hydrate full client profile + merge favourites/cart from cloud on login or reload
+  useEffect(() => {
+    const token = api.getAuthToken();
+    if (!currentUser?.id || !token) {
+      cloudHydratedForUserRef.current = '';
+      return;
+    }
+    if (cloudHydratedForUserRef.current === currentUser.id) return;
+    cloudHydratedForUserRef.current = currentUser.id;
+
+    api.getMyProfile()
+      .then((cloudUser) => {
+        if (!cloudUser) return;
+        const merged = { ...cloudUser, token };
+        setCurrentUser(merged);
+        localStorage.setItem('currentUser', JSON.stringify(merged));
+
+        if (Array.isArray(cloudUser.favourites) && cloudUser.favourites.length > 0) {
+          setFavourites((local) => Array.from(new Set([...local, ...cloudUser.favourites])));
+        }
+        if (Array.isArray(cloudUser.cart) && cloudUser.cart.length > 0) {
+          setCart((local) => {
+            const byId = new Map(local.map((i) => [Number(i.productId), { ...i }]));
+            cloudUser.cart.forEach((ci) => {
+              const pid = Number(ci.productId);
+              if (!byId.has(pid)) {
+                byId.set(pid, {
+                  productId: pid,
+                  quantity: ci.quantity || 1,
+                  amountGrams: ci.amountGrams,
+                });
+              }
+            });
+            return Array.from(byId.values());
+          });
+        }
+      })
+      .catch(() => {
+        // Ignore if token expired or offline
+      });
+  }, [currentUser?.id]);
+
+  // Debounced cloud sync whenever logged-in user changes favourites or cart
+  useEffect(() => {
+    if (!currentUser?.id || cloudHydratedForUserRef.current !== currentUser.id) return undefined;
+    if (!api.getAuthToken()) return undefined;
+
+    if (cloudSyncTimerRef.current) clearTimeout(cloudSyncTimerRef.current);
+    cloudSyncTimerRef.current = setTimeout(() => {
+      api.syncMyCloudData({ favourites, cart }).catch(() => {});
+    }, 900);
+
+    return () => {
+      if (cloudSyncTimerRef.current) clearTimeout(cloudSyncTimerRef.current);
+    };
+  }, [favourites, cart, currentUser?.id]);
 
   // Handle Capacitor native status bar & hardware back button
   useEffect(() => {
@@ -232,26 +293,69 @@ function AppContent() {
           email: formData.email,
           firstName: formData.firstName,
           lastName: formData.lastName,
+          phone: formData.phone || '',
           password: formData.password
         });
 
         setCurrentUser(newUser);
         setAdminDataLoaded(false);
         localStorage.setItem('currentUser', JSON.stringify(newUser));
-        navigate('/');
+        navigate('/profile');
         return true;
       } else {
         const user = await api.loginUser(formData.email, formData.password);
         setCurrentUser(user);
         setAdminDataLoaded(false);
         localStorage.setItem('currentUser', JSON.stringify(user));
-        navigate('/');
+        navigate(['moderator', 'admin', 'super_admin'].includes(user.role) ? '/' : '/profile');
         return true;
       }
     } catch (error) {
       console.error('Login/Register error:', error);
       return false;
     }
+  };
+
+  const handleAuthSuccess = (user) => {
+    if (!user) return;
+    setCurrentUser(user);
+    setAdminDataLoaded(false);
+    localStorage.setItem('currentUser', JSON.stringify(user));
+    navigate('/profile');
+  };
+
+  const handleProfileUpdated = (updatedUser) => {
+    if (!updatedUser) return;
+    const merged = { ...updatedUser, token: currentUser?.token || api.getAuthToken() };
+    setCurrentUser(merged);
+    localStorage.setItem('currentUser', JSON.stringify(merged));
+  };
+
+  const handleReorder = (orderItems = []) => {
+    if (!Array.isArray(orderItems) || orderItems.length === 0) return;
+    setCart((currentCart) => {
+      const next = [...currentCart];
+      orderItems.forEach((item) => {
+        const pid = Number(item.product_id || item.productId);
+        if (!pid) return;
+        const isWeight = ['kg', 'gr'].includes(item.unit);
+        const existingIdx = next.findIndex((c) => Number(c.productId) === pid);
+        if (existingIdx >= 0) {
+          next[existingIdx] = isWeight
+            ? { ...next[existingIdx], amountGrams: item.amount_grams || next[existingIdx].amountGrams || 100 }
+            : { ...next[existingIdx], quantity: (next[existingIdx].quantity || 1) + (item.quantity || 1) };
+        } else {
+          next.push({
+            productId: pid,
+            quantity: isWeight ? 1 : (item.quantity || 1),
+            amountGrams: isWeight ? (item.amount_grams || 100) : undefined,
+          });
+        }
+      });
+      return next;
+    });
+    toast.success("Buyurtma mahsulotlari savatchaga qaytarildi!");
+    navigate('/cart');
   };
 
   // Handle logout
@@ -639,6 +743,7 @@ function AppContent() {
                 onRemoveFromCart={handleRemoveFromCart}
                 onSubmitOrder={handleSubmitOrder}
                 onNavigate={handleNavigate}
+                currentUser={currentUser}
               />
             }
           />
@@ -648,8 +753,30 @@ function AppContent() {
             element={
               <Login
                 onLogin={handleLogin}
+                onAuthSuccess={handleAuthSuccess}
                 onNavigate={handleNavigate}
               />
+            }
+          />
+
+          <Route
+            path="/profile"
+            element={
+              currentUser ? (
+                <Profile
+                  currentUser={currentUser}
+                  onProfileUpdated={handleProfileUpdated}
+                  onReorder={handleReorder}
+                  onNavigate={handleNavigate}
+                  onLogout={handleLogout}
+                />
+              ) : (
+                <Login
+                  onLogin={handleLogin}
+                  onAuthSuccess={handleAuthSuccess}
+                  onNavigate={handleNavigate}
+                />
+              )
             }
           />
 
@@ -711,6 +838,12 @@ function AppContent() {
           />
         </Routes>
       </Suspense>
+
+      {!['/admin', '/login'].includes(location.pathname) && (
+        <Suspense fallback={null}>
+          <RecentOrdersStrip />
+        </Suspense>
+      )}
 
       <Footer categories={categories} />
 

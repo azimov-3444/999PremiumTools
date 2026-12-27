@@ -119,10 +119,27 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
     }
   }, [messages]);
 
-  // Listen for global event from ProductModal "Bu uskuna haqida so'rash"
+  // Auto-fill customer contact profile when logged in
+  useEffect(() => {
+    if (!currentUser) return;
+    setProfile((prev) => ({
+      name: prev.name || [currentUser.firstName, currentUser.lastName].filter(Boolean).join(' '),
+      phone: prev.phone || currentUser.phone || '',
+      telegram: prev.telegram || currentUser.telegram || '',
+    }));
+  }, [currentUser]);
+
+  // Listen for global event from ProductModal or Profile "Chatda davom ettirish"
   useEffect(() => {
     const handleOpenEvent = (event) => {
       const product = event.detail?.product || null;
+      const nextToken = event.detail?.sessionToken || '';
+      if (nextToken && nextToken !== sessionToken) {
+        localStorage.setItem(CHAT_TOKEN_KEY, nextToken);
+        setSessionToken(nextToken);
+        setMessages([]);
+        lastMessageIdRef.current = 0;
+      }
       if (product) {
         setAttachedProduct(getProductSnapshot(product));
       }
@@ -133,7 +150,7 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
 
     window.addEventListener('open-999-chat', handleOpenEvent);
     return () => window.removeEventListener('open-999-chat', handleOpenEvent);
-  }, [getProductSnapshot]);
+  }, [getProductSnapshot, sessionToken]);
 
   // Initial load + smart polling (4s when open, 20s when closed with active session)
   const syncSession = useCallback(

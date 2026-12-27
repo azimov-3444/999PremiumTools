@@ -4,7 +4,13 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import { connectDB } from '../server/db.js';
 import { TelegramAdmin } from '../server/models.js';
-import { getNextId, handleTelegramAdminChatReply } from '../server/helpers.js';
+import {
+    getNextId,
+    handleTelegramAdminChatReply,
+    handleTelegramOrderStatusChange,
+    handleTelegramCustomerAuth,
+    handleTelegramCustomerContact
+} from '../server/helpers.js';
 import { createTelegramBot, getTelegramConfig } from '../server/telegramBot.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -22,7 +28,10 @@ const bot = createTelegramBot({
     ...getTelegramConfig(),
     AdminModel: TelegramAdmin,
     getNextId,
-    onAdminChatReply: handleTelegramAdminChatReply
+    onAdminChatReply: handleTelegramAdminChatReply,
+    onAdminOrderStatusChange: handleTelegramOrderStatusChange,
+    onCustomerTelegramAuth: handleTelegramCustomerAuth,
+    onCustomerTelegramContact: handleTelegramCustomerContact
 });
 
 bot.start();
