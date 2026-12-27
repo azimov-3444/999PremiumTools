@@ -48,7 +48,12 @@ app.use(async (req, res, next) => {
 });
 
 // ==================== HEALTH CHECK FOR UPTIMEROBOT ====================
-app.get(['/', '/health', '/api/health'], (req, res) => {
+app.get(['/', '/health', '/api/health'], async (req, res) => {
+    try {
+        await ensureVercelWebhook(req);
+    } catch {
+        // non-fatal
+    }
     res.status(200).json({ 
         status: 'ok', 
         message: '999 Premium Tools Backend API is running', 
@@ -136,6 +141,26 @@ const telegramBot = createTelegramBot({
     onCustomerTelegramAuth: handleTelegramCustomerAuth,
     onCustomerTelegramContact: handleTelegramCustomerContact
 });
+
+let webhookEnsured = false;
+const ensureVercelWebhook = async (req) => {
+    if (!process.env.VERCEL || webhookEnsured || !process.env.TELEGRAM_BOT_TOKEN) return;
+    const host = req?.get?.('host');
+    if (!host || host.includes('localhost') || host.includes('127.0.0.1')) return;
+    const webhookUrl = `https://${host}/api/telegram/webhook`;
+    try {
+        const info = await telegramBot.getWebhookInfo();
+        const currentUrl = info?.result?.url || '';
+        const allowed = Array.isArray(info?.result?.allowed_updates) ? info.result.allowed_updates : [];
+        if (currentUrl !== webhookUrl || !allowed.includes('callback_query')) {
+            await telegramBot.setWebhook(webhookUrl, process.env.TELEGRAM_WEBHOOK_SECRET || undefined);
+            console.log('Auto-registered Telegram webhook:', webhookUrl);
+        }
+        webhookEnsured = true;
+    } catch (error) {
+        console.warn('Auto webhook setup warning:', error.message);
+    }
+};
 
 // Helper to find user by email OR normalized phone number
 const findUserByIdentifier = async (identifier) => {
@@ -234,6 +259,7 @@ app.post('/api/users/login', async (req, res) => {
 // ==================== TELEGRAM 1-CLICK AUTH & PASSWORD RESET ====================
 app.post('/api/auth/telegram/init', async (req, res) => {
     try {
+        await ensureVercelWebhook(req);
         const code = crypto.randomBytes(8).toString('hex');
         const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
         const authCode = new AuthCode({
