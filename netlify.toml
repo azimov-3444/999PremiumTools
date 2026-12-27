@@ -7,6 +7,16 @@
   VITE_FALLBACK_API_URL = "https://999-premium-tools.vercel.app/api"
   VITE_ORDER_API_URL = "https://999-premium-tools.vercel.app/api"
 
+[[edge_functions]]
+  path = "/product/*"
+  function = "product-og"
+
+[[redirects]]
+  from = "/sitemap.xml"
+  to = "https://999-premium-tools.vercel.app/api/sitemap.xml"
+  status = 200
+  force = true
+
 [[redirects]]
   from = "/*"
   to = "/index.html"

@@ -199,7 +199,7 @@ const AdminPanel = ({
                 setNewBanner(prev => ({ ...prev, link: newLink }));
             }
         } else if (bannerLinkType === 'product' && bannerSelectedProduct) {
-            const newLink = `/catalog?productId=${bannerSelectedProduct}`;
+            const newLink = `/product/${bannerSelectedProduct}`;
             if (editingBanner) {
                 setEditingBanner(prev => prev ? ({ ...prev, link: newLink }) : null);
             } else {

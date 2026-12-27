@@ -429,6 +429,18 @@ export const deleteProduct = async (productId) => {
     await api.delete(`/products/${productId}`);
 };
 
+export const getProductById = async (productId) => {
+    const numId = Number(productId);
+    if (!Number.isInteger(numId) || numId <= 0) return null;
+    try {
+        const res = await getPublic(`/products/${numId}`);
+        return convertProductToCamelCase(res.data);
+    } catch (error) {
+        if (error?.response?.status === 404) return null;
+        throw error;
+    }
+};
+
 export const updateProduct = async (productId, productData) => {
     const updateFields = {};
     if (productData.nameUz !== undefined) { updateFields.name_uz = productData.nameUz; updateFields.name = productData.nameUz; }

@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import ReactDOM from 'react-dom';
+import { Link } from 'react-router-dom';
 import { toast } from 'react-toastify';
 import * as api from '../api/supabaseApi';
 import { useLanguage } from '../i18n/LanguageContext';
@@ -168,15 +169,24 @@ const ProductModal = ({ product, onClose, onAddToCart, onToggleFavourite, isFavo
                             <h2 className="truncate text-base font-black text-gray-950 sm:text-xl">{productName}</h2>
                         </div>
                     </div>
-                    <button
-                        onClick={onClose}
-                        className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-2xl bg-gray-100 text-gray-700 transition hover:bg-primary hover:text-white hover:scale-105 active:scale-95"
-                        aria-label={t.productModal.close}
-                    >
-                        <svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
-                        </svg>
-                    </button>
+                    <div className="flex flex-shrink-0 items-center gap-2">
+                        <Link
+                            to={`/product/${product.id}`}
+                            onClick={onClose}
+                            className="inline-flex h-11 items-center gap-1.5 rounded-2xl border border-gray-200 bg-white px-3.5 text-xs font-black text-gray-700 transition hover:border-primary hover:text-primary"
+                        >
+                            <span>{t.productDetail?.openFullPage || 'Alohida sahifa'}</span>
+                        </Link>
+                        <button
+                            onClick={onClose}
+                            className="flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-2xl bg-gray-100 text-gray-700 transition hover:bg-primary hover:text-white hover:scale-105 active:scale-95"
+                            aria-label={t.productModal.close}
+                        >
+                            <svg className="h-6 w-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                        </button>
+                    </div>
                 </header>
 
                 {/* Main Body - Full Height 2 Column Grid */}

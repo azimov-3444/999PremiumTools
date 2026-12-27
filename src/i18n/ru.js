@@ -84,6 +84,24 @@ export const ru = {
         beFirst: "Будьте первым, кто оставит отзыв!"
     },
 
+    // Product Detail Page
+    productDetail: {
+        home: "Главная",
+        catalog: "Каталог",
+        back: "Назад",
+        share: "Поделиться",
+        shareTelegram: "Поделиться в Telegram",
+        copyLink: "Копировать ссылку",
+        linkCopied: "Ссылка на товар скопирована!",
+        relatedProducts: "Похожие товары",
+        notFoundTitle: "Товар не найден",
+        notFoundDesc: "Этот товар мог быть удалён или ссылка указана неверно.",
+        backToCatalog: "Вернуться в каталог",
+        productCode: "Код",
+        openFullPage: "Открыть страницу",
+        zoomHint: "Нажмите для увеличения"
+    },
+
     // About Page
     about: {
         title: "О нас",

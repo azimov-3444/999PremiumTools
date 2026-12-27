@@ -921,6 +921,255 @@ app.get('/api/products/:id/image', async (req, res) => {
     }
 });
 
+const SITE_ORIGIN = 'https://999premiumtools.com';
+const DEFAULT_API_ORIGIN = 'https://999-premium-tools.vercel.app';
+
+const escapeHtml = (value) => String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+
+const resolvePublicImageUrl = (product, apiOrigin = DEFAULT_API_ORIGIN) => {
+    const cleanOrigin = String(apiOrigin || DEFAULT_API_ORIGIN).replace(/\/+$/, '');
+    const pickFromList = (list) => {
+        if (!Array.isArray(list) || list.length === 0) return '';
+        const primary = list.find((img) => img && typeof img === 'object' && (img.is_primary || img.isPrimary));
+        const chosen = primary || list[0];
+        return typeof chosen === 'string' ? chosen : (chosen?.url || '');
+    };
+    const raw = pickFromList(product?.images) || (typeof product?.image === 'string' ? product.image : '');
+    const trimmed = String(raw || '').trim();
+    if (!trimmed) return `${SITE_ORIGIN}/logo.png`;
+    if (trimmed.startsWith('data:image/')) {
+        return `${cleanOrigin}/api/products/${product.id}/image`;
+    }
+    if (trimmed.startsWith('/api/')) {
+        return `${cleanOrigin}${trimmed}`;
+    }
+    if (trimmed.startsWith('/')) {
+        return `${SITE_ORIGIN}${trimmed}`;
+    }
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+        return trimmed;
+    }
+    return `${SITE_ORIGIN}/logo.png`;
+};
+
+const optimizeProductImagesForClient = (product) => {
+    const copy = { ...product };
+    if (typeof copy.image === 'string' && copy.image.startsWith('data:image/')) {
+        copy.image = `/api/products/${copy.id}/image`;
+    }
+    if (Array.isArray(copy.images)) {
+        copy.images = copy.images.map((img, index) => {
+            const url = typeof img === 'string' ? img : img?.url;
+            if (typeof url === 'string' && url.startsWith('data:image/')) {
+                const nextUrl = `/api/products/${copy.id}/image?idx=${index}`;
+                return typeof img === 'string' ? nextUrl : { ...img, url: nextUrl };
+            }
+            return img;
+        });
+    }
+    return copy;
+};
+
+const getProductMetaPayload = async (id, req) => {
+    const numId = Number(id);
+    if (!Number.isInteger(numId) || numId <= 0) return null;
+
+    const product = await Product.findOne({ id: numId })
+        .select('-__v -in_stoc -_id')
+        .lean();
+    if (!product) return null;
+
+    const [category, reviews] = await Promise.all([
+        product.category_id
+            ? Category.findOne({ id: Number(product.category_id) }).select('id name name_uz name_ru name_en').lean()
+            : Promise.resolve(null),
+        Review.find({ product_id: numId }).select('rating').lean()
+    ]);
+
+    const reviewCount = reviews.length;
+    const rating = reviewCount > 0
+        ? Number((reviews.reduce((sum, r) => sum + (Number(r.rating) || 0), 0) / reviewCount).toFixed(1))
+        : 0;
+
+    const host = req?.get?.('host') || '';
+    const proto = req?.headers?.['x-forwarded-proto'] || req?.protocol || 'https';
+    const apiOrigin = host && !host.includes('localhost') && !host.includes('127.0.0.1')
+        ? `${proto}://${host}`
+        : DEFAULT_API_ORIGIN;
+
+    const title = String(product.name_uz || product.name || product.name_ru || product.name_en || `Mahsulot #${numId}`).trim();
+    const rawDesc = String(product.description_uz || product.description || product.description_ru || product.description_en || '').trim();
+    const categoryName = category ? String(category.name_uz || category.name || '').trim() : '';
+    const fallbackDescParts = [
+        title,
+        categoryName ? `${categoryName} kategoriyasi` : '',
+        product.brand ? `Brend: ${product.brand}` : '',
+        '999 Premium Tools — Toshkentda professional zargarlik uskunalari va asboblari.'
+    ].filter(Boolean);
+    const description = (rawDesc || fallbackDescParts.join('. ')).replace(/\s+/g, ' ').slice(0, 300);
+
+    return {
+        id: numId,
+        title,
+        title_uz: product.name_uz || product.name || title,
+        title_ru: product.name_ru || product.name || title,
+        title_en: product.name_en || product.name || title,
+        description,
+        image: resolvePublicImageUrl(product, apiOrigin),
+        url: `${SITE_ORIGIN}/product/${numId}`,
+        brand: product.brand || '999 Premium Tools',
+        categoryId: product.category_id || null,
+        categoryName,
+        inStock: product.stock !== undefined && product.stock !== null ? product.stock > 0 : true,
+        unit: product.unit || 'piece',
+        discount: Number(product.discount) || 0,
+        rating,
+        reviewCount
+    };
+};
+
+// Lightweight public product metadata for OG/Twitter previews (Telegram, Google, Yandex)
+app.get('/api/products/:id/meta', async (req, res) => {
+    try {
+        const meta = await getProductMetaPayload(req.params.id, req);
+        if (!meta) return res.status(404).json({ error: 'Product not found' });
+        setPublicCache(res, 600, 1800);
+        return res.json(meta);
+    } catch (error) {
+        return res.status(500).json({ error: error.message });
+    }
+});
+
+// Single public product detail endpoint
+app.get('/api/products/:id', async (req, res) => {
+    try {
+        const numId = Number(req.params.id);
+        if (!Number.isInteger(numId) || numId <= 0) {
+            return res.status(400).json({ error: 'Invalid product id' });
+        }
+        const product = await Product.findOne({ id: numId })
+            .select('-__v -in_stoc -_id')
+            .lean();
+        if (!product) return res.status(404).json({ error: 'Product not found' });
+        setPublicCache(res, 300, 600);
+        return res.json(optimizeProductImagesForClient(product));
+    } catch (error) {
+        return res.status(500).json({ error: error.message });
+    }
+});
+
+// Dynamic XML sitemap covering static pages, categories, and all product pages
+app.get('/api/sitemap.xml', async (req, res) => {
+    try {
+        const [products, categories] = await Promise.all([
+            Product.find().select('id updated_at created_at').sort({ id: 1 }).lean(),
+            Category.find().select('id').sort({ id: 1 }).lean()
+        ]);
+
+        const today = new Date().toISOString().slice(0, 10);
+        const xmlEscape = (str) => String(str)
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&apos;');
+
+        const urls = [
+            { loc: `${SITE_ORIGIN}/`, lastmod: today, changefreq: 'daily', priority: '1.0' },
+            { loc: `${SITE_ORIGIN}/catalog`, lastmod: today, changefreq: 'daily', priority: '0.9' },
+            { loc: `${SITE_ORIGIN}/about`, lastmod: today, changefreq: 'monthly', priority: '0.7' },
+            { loc: `${SITE_ORIGIN}/contact`, lastmod: today, changefreq: 'monthly', priority: '0.7' },
+            { loc: `${SITE_ORIGIN}/privacy`, lastmod: today, changefreq: 'yearly', priority: '0.3' },
+            { loc: `${SITE_ORIGIN}/terms`, lastmod: today, changefreq: 'yearly', priority: '0.3' },
+        ];
+
+        for (const cat of categories) {
+            if (!cat?.id) continue;
+            urls.push({
+                loc: `${SITE_ORIGIN}/catalog?category=${cat.id}`,
+                lastmod: today,
+                changefreq: 'weekly',
+                priority: '0.8'
+            });
+        }
+
+        for (const p of products) {
+            if (!p?.id) continue;
+            const dateVal = p.updated_at || p.created_at;
+            const lastmod = dateVal && !Number.isNaN(new Date(dateVal).getTime())
+                ? new Date(dateVal).toISOString().slice(0, 10)
+                : today;
+            urls.push({
+                loc: `${SITE_ORIGIN}/product/${p.id}`,
+                lastmod,
+                changefreq: 'weekly',
+                priority: '0.8'
+            });
+        }
+
+        const xmlBody = urls.map((u) => [
+            '  <url>',
+            `    <loc>${xmlEscape(u.loc)}</loc>`,
+            `    <lastmod>${u.lastmod}</lastmod>`,
+            `    <changefreq>${u.changefreq}</changefreq>`,
+            `    <priority>${u.priority}</priority>`,
+            '  </url>'
+        ].join('\n')).join('\n');
+
+        const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${xmlBody}\n</urlset>`;
+        res.set('Content-Type', 'application/xml; charset=utf-8');
+        res.set('Cache-Control', 'public, max-age=1800, s-maxage=3600, stale-while-revalidate=86400');
+        return res.send(xml);
+    } catch (error) {
+        return res.status(500).send(`<!-- sitemap error: ${escapeHtml(error.message)} -->`);
+    }
+});
+
+// Fallback OG HTML page if someone shares a .vercel.app/product/:id link directly
+app.get('/product/:id', async (req, res) => {
+    try {
+        const meta = await getProductMetaPayload(req.params.id, req);
+        const targetUrl = meta ? meta.url : `${SITE_ORIGIN}/product/${encodeURIComponent(req.params.id)}`;
+        if (!meta) {
+            return res.redirect(302, targetUrl);
+        }
+        const fullTitle = `${meta.title} | 999 Premium Tools`;
+        const html = `<!doctype html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <title>${escapeHtml(fullTitle)}</title>
+  <meta name="description" content="${escapeHtml(meta.description)}" />
+  <link rel="canonical" href="${escapeHtml(meta.url)}" />
+  <meta property="og:type" content="product" />
+  <meta property="og:site_name" content="999 Premium Tools" />
+  <meta property="og:url" content="${escapeHtml(meta.url)}" />
+  <meta property="og:title" content="${escapeHtml(fullTitle)}" />
+  <meta property="og:description" content="${escapeHtml(meta.description)}" />
+  <meta property="og:image" content="${escapeHtml(meta.image)}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="${escapeHtml(fullTitle)}" />
+  <meta name="twitter:description" content="${escapeHtml(meta.description)}" />
+  <meta name="twitter:image" content="${escapeHtml(meta.image)}" />
+  <meta http-equiv="refresh" content="0;url=${escapeHtml(targetUrl)}" />
+</head>
+<body>
+  <p><a href="${escapeHtml(targetUrl)}">${escapeHtml(fullTitle)}</a></p>
+</body>
+</html>`;
+        res.set('Content-Type', 'text/html; charset=utf-8');
+        res.set('Cache-Control', 'public, max-age=300, s-maxage=600');
+        return res.send(html);
+    } catch {
+        return res.redirect(302, `${SITE_ORIGIN}/product/${encodeURIComponent(req.params.id)}`);
+    }
+});
+
 app.post('/api/products', requireRole('moderator', 'admin', 'super_admin'), async (req, res) => {
     try {
         const id = await getNextId(Product);

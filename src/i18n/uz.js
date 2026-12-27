@@ -89,6 +89,24 @@ export const uz = {
         beFirst: "Birinchi bo'lib sharh qoldiring!"
     },
 
+    // Product Detail Page
+    productDetail: {
+        home: "Bosh sahifa",
+        catalog: "Katalog",
+        back: "Orqaga",
+        share: "Ulashish",
+        shareTelegram: "Telegramda ulashish",
+        copyLink: "Havolani nusxalash",
+        linkCopied: "Mahsulot havolasi nusxalandi!",
+        relatedProducts: "O'xshash mahsulotlar",
+        notFoundTitle: "Mahsulot topilmadi",
+        notFoundDesc: "Ushbu mahsulot o'chirilgan yoki havola noto'g'ri bo'lishi mumkin.",
+        backToCatalog: "Katalogga qaytish",
+        productCode: "Kod",
+        openFullPage: "Alohida sahifa",
+        zoomHint: "Kattalashtirish uchun bosing"
+    },
+
     // About Page
     about: {
         title: "Biz Haqimizda",

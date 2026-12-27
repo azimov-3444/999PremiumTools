@@ -1,15 +1,14 @@
 import React, { useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import gsap from 'gsap';
 import { useGSAP } from '@gsap/react';
 import { ChevronLeft, ChevronRight, Heart, ImageOff, ShoppingBag, Star } from 'lucide-react';
-import ProductModal from './ProductModal';
 import { useLanguage } from '../i18n/LanguageContext';
 import { getProductImages } from '../utils/productImages';
 import { Badge } from './ui/Primitives';
 import { cn } from '../utils/cn';
 
 const ProductCard = ({ product, onAddToCart, onToggleFavourite, isFavourite }) => {
-  const [showModal, setShowModal] = useState(false);
   const { t, language } = useLanguage();
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
   const [failedImageUrls, setFailedImageUrls] = useState([]);
@@ -96,9 +95,9 @@ const ProductCard = ({ product, onAddToCart, onToggleFavourite, isFavourite }) =
         </button>
 
         {/* Studio Product Image Container (Pure white so studio cutouts blend seamlessly) */}
-        <div
-          onClick={() => setShowModal(true)}
-          className="relative flex aspect-[4/3] cursor-pointer items-center justify-center overflow-hidden border-b border-outline-variant/60 bg-white"
+        <Link
+          to={`/product/${product.id}`}
+          className="relative flex aspect-[4/3] items-center justify-center overflow-hidden border-b border-outline-variant/60 bg-white"
         >
           {visibleImages.length > 0 ? (
             <>
@@ -116,6 +115,7 @@ const ProductCard = ({ product, onAddToCart, onToggleFavourite, isFavourite }) =
                   <button
                     type="button"
                     onClick={(e) => {
+                      e.preventDefault();
                       e.stopPropagation();
                       setCurrentImageIndex((prev) =>
                         prev === 0 ? visibleImages.length - 1 : prev - 1
@@ -130,6 +130,7 @@ const ProductCard = ({ product, onAddToCart, onToggleFavourite, isFavourite }) =
                   <button
                     type="button"
                     onClick={(e) => {
+                      e.preventDefault();
                       e.stopPropagation();
                       setCurrentImageIndex((prev) =>
                         prev === visibleImages.length - 1 ? 0 : prev + 1
@@ -147,6 +148,7 @@ const ProductCard = ({ product, onAddToCart, onToggleFavourite, isFavourite }) =
                         key={index}
                         type="button"
                         onClick={(e) => {
+                          e.preventDefault();
                           e.stopPropagation();
                           setCurrentImageIndex(index);
                         }}
@@ -167,7 +169,7 @@ const ProductCard = ({ product, onAddToCart, onToggleFavourite, isFavourite }) =
               <span className="text-xs font-medium">{t.admin.image} {t.common.no}</span>
             </div>
           )}
-        </div>
+        </Link>
 
         {/* Product Details */}
         <div className="flex flex-1 flex-col gap-2 p-3 sm:p-4">
@@ -188,11 +190,10 @@ const ProductCard = ({ product, onAddToCart, onToggleFavourite, isFavourite }) =
             )}
           </div>
 
-          <h3
-            onClick={() => setShowModal(true)}
-            className="line-clamp-2 min-h-[2.5rem] cursor-pointer text-sm font-bold leading-snug text-ink transition-colors hover:text-primary sm:min-h-[2.75rem] sm:text-[15px]"
-          >
-            {productName}
+          <h3 className="line-clamp-2 min-h-[2.5rem] text-sm font-bold leading-snug text-ink transition-colors hover:text-primary sm:min-h-[2.75rem] sm:text-[15px]">
+            <Link to={`/product/${product.id}`} className="block">
+              {productName}
+            </Link>
           </h3>
 
           {productDescription && (
@@ -221,16 +222,6 @@ const ProductCard = ({ product, onAddToCart, onToggleFavourite, isFavourite }) =
           </div>
         </div>
       </article>
-
-      {showModal && (
-        <ProductModal
-          product={product}
-          onClose={() => setShowModal(false)}
-          onAddToCart={onAddToCart}
-          onToggleFavourite={onToggleFavourite}
-          isFavourite={isFavourite}
-        />
-      )}
     </>
   );
 };

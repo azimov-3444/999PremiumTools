@@ -84,6 +84,24 @@ export const en = {
         beFirst: "Be the first to leave a review!"
     },
 
+    // Product Detail Page
+    productDetail: {
+        home: "Home",
+        catalog: "Catalog",
+        back: "Back",
+        share: "Share",
+        shareTelegram: "Share on Telegram",
+        copyLink: "Copy link",
+        linkCopied: "Product link copied!",
+        relatedProducts: "Related products",
+        notFoundTitle: "Product not found",
+        notFoundDesc: "This product may have been removed or the link is invalid.",
+        backToCatalog: "Back to catalog",
+        productCode: "Code",
+        openFullPage: "Full page",
+        zoomHint: "Click to zoom"
+    },
+
     // About Page
     about: {
         title: "About Us",

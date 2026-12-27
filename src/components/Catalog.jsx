@@ -1,9 +1,8 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ChevronDown, Percent, Search, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import SEO from './SEO';
 import ProductCard from './ProductCard';
-import ProductModal from './ProductModal';
 import { useLanguage } from '../i18n/LanguageContext';
 import { Button, EmptyState, ProductCardSkeleton } from './ui/Primitives';
 import { cn } from '../utils/cn';
@@ -18,13 +17,13 @@ const Catalog = ({
   favourites,
 }) => {
   const { t, language } = useLanguage();
+  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const [selectedCategory, setSelectedCategory] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [showFeatured, setShowFeatured] = useState(false);
   const [showDiscounted, setShowDiscounted] = useState(false);
   const [visibleCount, setVisibleCount] = useState(12);
-  const [deepLinkProductId, setDeepLinkProductId] = useState(null);
 
   useEffect(() => {
     setVisibleCount(12);
@@ -45,27 +44,11 @@ const Catalog = ({
     const productIdParam = searchParams.get('productId');
     if (productIdParam) {
       const parsedId = parseInt(productIdParam, 10);
-      if (!Number.isNaN(parsedId)) {
-        setDeepLinkProductId(parsedId);
+      if (!Number.isNaN(parsedId) && parsedId > 0) {
+        navigate(`/product/${parsedId}`, { replace: true });
       }
-    } else {
-      setDeepLinkProductId(null);
     }
-  }, [searchParams]);
-
-  const deepLinkProduct = useMemo(() => {
-    if (!deepLinkProductId) return null;
-    return products.find((p) => Number(p.id) === Number(deepLinkProductId)) || null;
-  }, [deepLinkProductId, products]);
-
-  const closeDeepLinkModal = () => {
-    setDeepLinkProductId(null);
-    if (searchParams.has('productId')) {
-      const next = new URLSearchParams(searchParams);
-      next.delete('productId');
-      setSearchParams(next, { replace: true });
-    }
-  };
+  }, [searchParams, navigate]);
 
   // Deterministic order so cards never jump when review summaries or edits update
   const orderedProducts = useMemo(() => {
@@ -360,16 +343,6 @@ const Catalog = ({
           </div>
         </div>
       </div>
-
-      {deepLinkProduct && (
-        <ProductModal
-          product={deepLinkProduct}
-          onClose={closeDeepLinkModal}
-          onAddToCart={onAddToCart}
-          onToggleFavourite={onToggleFavourite}
-          isFavourite={favourites.includes(deepLinkProduct.id)}
-        />
-      )}
     </main>
   );
 };

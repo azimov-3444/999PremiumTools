@@ -22,6 +22,7 @@ const LegalPage = lazy(() => import('./components/LegalPage'));
 const NotFound = lazy(() => import('./components/NotFound'));
 const Profile = lazy(() => import('./components/Profile'));
 const RecentOrdersStrip = lazy(() => import('./components/RecentOrdersStrip'));
+const ProductDetail = lazy(() => import('./components/ProductDetail'));
 
 const buildReviewSummaries = (reviewList) => {
   const summaryMap = new Map();
@@ -715,6 +716,20 @@ function AppContent() {
                 onToggleFavourite={handleToggleFavourite}
                 favourites={favourites}
                 onAddToCart={handleAddToCart}
+              />
+            }
+          />
+
+          <Route
+            path="/product/:id"
+            element={
+              <ProductDetail
+                products={productsWithReviews}
+                categories={categories}
+                productsLoading={productsLoading}
+                onAddToCart={handleAddToCart}
+                onToggleFavourite={handleToggleFavourite}
+                favourites={favourites}
               />
             }
           />
