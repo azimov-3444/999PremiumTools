@@ -14,6 +14,7 @@ import { useLanguage } from '../i18n/LanguageContext';
 import { getProductImages } from '../utils/productImages';
 import * as api from '../api/supabaseApi';
 import { cn } from '../utils/cn';
+import { getProductSearchFields, matchesSmartQuery } from '../utils/smartSearch';
 import {
   applyOptimisticReaction,
   MessageActionBar,
@@ -239,14 +240,11 @@ const ChatWidget = ({ products = [], currentUser = null }) => {
     }
   }, [isOpen, sessionToken, unreadCount]);
 
-  // All matching products across the full catalog (1,529+ items)
+  // All matching products across the full catalog (Kirill <-> Latin smart search)
   const pickerMatches = useMemo(() => {
-    const q = pickerQuery.trim().toLowerCase();
+    const q = pickerQuery.trim();
     if (!q) return products;
-    return products.filter((p) => {
-      const name = `${p.nameUz || ''} ${p.nameRu || ''} ${p.nameEn || ''} ${p.name || ''} ${p.brand || ''} ${p.id || ''}`.toLowerCase();
-      return name.includes(q);
-    });
+    return products.filter((p) => matchesSmartQuery(getProductSearchFields(p), q));
   }, [products, pickerQuery]);
 
   const pickerResults = useMemo(

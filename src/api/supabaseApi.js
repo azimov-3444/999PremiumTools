@@ -792,3 +792,9 @@ export const updateMy2FA = async (payload) => {
     const res = await api.put('/profile/2fa', payload);
     return convertUserToCamelCase(res.data);
 };
+
+// ==================== AUTO-TRANSLATION API ====================
+export const autoTranslateFields = async ({ name = '', description = '', sourceLang = 'auto' }) => {
+    const res = await api.post('/translate', { name, description, sourceLang });
+    return res.data;
+};

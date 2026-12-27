@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import ProductEditModal from './ProductEditModal';
 import AdminChatsTab from './AdminChatsTab';
 import { useLanguage } from '../i18n/LanguageContext';
-import { getAdminChatsUnread, uploadImage } from '../api/supabaseApi';
+import { getAdminChatsUnread, uploadImage, autoTranslateFields } from '../api/supabaseApi';
+import { getProductSearchFields, matchesSmartQuery } from '../utils/smartSearch';
 import { confirmDialog } from '../utils/toastUtils';
 import { toast } from 'react-toastify';
 
@@ -76,6 +77,34 @@ const AdminPanel = ({
     const [editingCategory, setEditingCategory] = useState(null); // { id, nameUz, nameRu, nameEn }
     const [adminCategoryFilter, setAdminCategoryFilter] = useState(''); // For filtering products by category
     const [adminProductSearch, setAdminProductSearch] = useState('');
+    const [translatingNewProduct, setTranslatingNewProduct] = useState(false);
+
+    const handleAutoTranslateNewProduct = async () => {
+        const sourceName = (newProduct.nameRu || newProduct.nameUz || newProduct.nameEn || '').trim();
+        const sourceDesc = (newProduct.descriptionRu || newProduct.descriptionUz || newProduct.descriptionEn || '').trim();
+        if (!sourceName && !sourceDesc) {
+            toast.warning("Avval kamida bitta tilda nom yoki tavsif kiriting!");
+            return;
+        }
+        try {
+            setTranslatingNewProduct(true);
+            const res = await autoTranslateFields({ name: sourceName, description: sourceDesc });
+            setNewProduct((prev) => ({
+                ...prev,
+                nameUz: res.name_uz || prev.nameUz,
+                nameRu: res.name_ru || prev.nameRu,
+                nameEn: res.name_en || prev.nameEn,
+                descriptionUz: sourceDesc ? (res.description_uz || prev.descriptionUz) : prev.descriptionUz,
+                descriptionRu: sourceDesc ? (res.description_ru || prev.descriptionRu) : prev.descriptionRu,
+                descriptionEn: sourceDesc ? (res.description_en || prev.descriptionEn) : prev.descriptionEn,
+            }));
+            toast.success("Avtomatik tarjima tayyor (UZ / RU / EN)!");
+        } catch (error) {
+            toast.error("Tarjima xatosi: " + (error?.response?.data?.error || error.message));
+        } finally {
+            setTranslatingNewProduct(false);
+        }
+    };
     const [editingBanner, setEditingBanner] = useState(null); // For banner editing
 
     // Banner specific state
@@ -671,9 +700,19 @@ const AdminPanel = ({
                     <div className="space-y-6">
                         {/* Add Product Form */}
                         <div className="bg-white rounded-xl shadow-lg p-6">
-                            <h3 className="text-xl font-semibold text-gray-800 mb-4">
-                                {t.admin.addProduct}
-                            </h3>
+                            <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                                <h3 className="text-xl font-semibold text-gray-800">
+                                    {t.admin.addProduct}
+                                </h3>
+                                <button
+                                    type="button"
+                                    onClick={handleAutoTranslateNewProduct}
+                                    disabled={translatingNewProduct}
+                                    className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-4 py-2 text-xs font-bold text-white transition hover:bg-sky-700 disabled:opacity-50"
+                                >
+                                    {translatingNewProduct ? '⏳ Tarjima qilinmoqda...' : '🌐 Avto-tarjima (UZ/RU/EN)'}
+                                </button>
+                            </div>
                             <form onSubmit={handleAddProduct} className="space-y-3">
                                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                                     <input
@@ -895,11 +934,8 @@ const AdminPanel = ({
                                         {products
                                             .filter(p => {
                                                 const matchesCategory = adminCategoryFilter === '' || Number(p.categoryId) === Number(adminCategoryFilter);
-                                                const searchLower = adminProductSearch.toLowerCase();
-                                                const matchesSearch = p.nameUz?.toLowerCase().includes(searchLower) ||
-                                                    p.nameRu?.toLowerCase().includes(searchLower) ||
-                                                    p.nameEn?.toLowerCase().includes(searchLower);
-                                                return matchesCategory && (adminProductSearch === '' || matchesSearch);
+                                                const matchesSearch = !adminProductSearch.trim() || matchesSmartQuery(getProductSearchFields(p), adminProductSearch);
+                                                return matchesCategory && matchesSearch;
                                             })
                                             .map((product) => {
                                                 const category = categories.find(c => c.id === product.categoryId);

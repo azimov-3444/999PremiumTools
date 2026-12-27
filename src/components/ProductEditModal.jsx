@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useLanguage } from '../i18n/LanguageContext';
+import { autoTranslateFields } from '../api/supabaseApi';
 import { toast } from 'react-toastify';
 
 const ProductEditModal = ({ product, categories, onSave, onClose }) => {
@@ -71,6 +72,34 @@ const ProductEditModal = ({ product, categories, onSave, onClose }) => {
     };
 
     const [isSaving, setIsSaving] = useState(false);
+    const [isTranslating, setIsTranslating] = useState(false);
+
+    const handleAutoTranslate = async () => {
+        const sourceName = (formData.nameRu || formData.nameUz || formData.nameEn || '').trim();
+        const sourceDesc = (formData.descriptionRu || formData.descriptionUz || formData.descriptionEn || '').trim();
+        if (!sourceName && !sourceDesc) {
+            toast.warning("Avval kamida bitta tilda nom yoki tavsif kiriting!");
+            return;
+        }
+        try {
+            setIsTranslating(true);
+            const res = await autoTranslateFields({ name: sourceName, description: sourceDesc });
+            setFormData((prev) => ({
+                ...prev,
+                nameUz: res.name_uz || prev.nameUz,
+                nameRu: res.name_ru || prev.nameRu,
+                nameEn: res.name_en || prev.nameEn,
+                descriptionUz: sourceDesc ? (res.description_uz || prev.descriptionUz) : prev.descriptionUz,
+                descriptionRu: sourceDesc ? (res.description_ru || prev.descriptionRu) : prev.descriptionRu,
+                descriptionEn: sourceDesc ? (res.description_en || prev.descriptionEn) : prev.descriptionEn,
+            }));
+            toast.success("Avtomatik tarjima tayyor (UZ / RU / EN)!");
+        } catch (error) {
+            toast.error("Tarjima xatosi: " + (error?.response?.data?.error || error.message));
+        } finally {
+            setIsTranslating(false);
+        }
+    };
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -109,18 +138,28 @@ const ProductEditModal = ({ product, categories, onSave, onClose }) => {
         <div className="fixed inset-0 bg-black bg-opacity-50 z-50 flex items-center justify-center p-4">
             <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full max-h-[90vh] overflow-y-auto">
                 {/* Header */}
-                <div className="sticky top-0 bg-white border-b px-6 py-4 flex items-center justify-between">
+                <div className="sticky top-0 bg-white border-b px-6 py-4 flex items-center justify-between gap-3">
                     <h2 className="text-2xl font-bold text-gray-800">
                         {t?.admin?.editProduct || "Mahsulotni Tahrirlash"}
                     </h2>
-                    <button
-                        onClick={onClose}
-                        className="text-gray-500 hover:text-gray-700 transition"
-                    >
-                        <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                        </svg>
-                    </button>
+                    <div className="flex items-center gap-2">
+                        <button
+                            type="button"
+                            onClick={handleAutoTranslate}
+                            disabled={isTranslating}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3.5 py-2 text-xs font-bold text-white transition hover:bg-sky-700 disabled:opacity-50"
+                        >
+                            {isTranslating ? '⏳ Tarjima...' : '🌐 Avto-tarjima'}
+                        </button>
+                        <button
+                            onClick={onClose}
+                            className="text-gray-500 hover:text-gray-700 transition"
+                        >
+                            <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                        </button>
+                    </div>
                 </div>
 
                 {/* Form */}

@@ -17,6 +17,7 @@ import {
     normalizePhone
 } from './helpers.js';
 import { createTelegramBot, getTelegramConfig } from './telegramBot.js';
+import { translateBatch, translateFields } from './translator.js';
 import { v4 as uuidv4 } from 'uuid';
 
 dotenv.config();
@@ -755,6 +756,33 @@ const parseDataUrl = (dataUrl) => {
 const setPublicCache = (res, sMaxAge = 300, swr = 600) => {
     res.set('Cache-Control', `public, max-age=60, s-maxage=${sMaxAge}, stale-while-revalidate=${swr}`);
 };
+
+// ==================== AUTO-TRANSLATION ROUTE ====================
+app.post('/api/translate', requireRole('moderator', 'admin', 'super_admin'), async (req, res) => {
+    try {
+        const { name, description, text, texts, targetLang, sourceLang = 'auto' } = req.body || {};
+
+        if (Array.isArray(texts) && targetLang) {
+            const translated = await translateBatch(texts, targetLang, sourceLang);
+            return res.json({ translations: translated });
+        }
+
+        if (text !== undefined && targetLang) {
+            const [translated] = await translateBatch([String(text)], targetLang, sourceLang);
+            return res.json({ translatedText: translated || String(text) });
+        }
+
+        if (name || description) {
+            const result = await translateFields({ name, description, sourceLang });
+            return res.json(result);
+        }
+
+        return res.status(400).json({ error: 'name, description, text, or texts are required' });
+    } catch (error) {
+        console.error('Translate endpoint error:', error);
+        res.status(500).json({ error: error.message });
+    }
+});
 
 // ==================== CATEGORY ROUTES ====================
 app.get('/api/categories', async (req, res) => {

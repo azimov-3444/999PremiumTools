@@ -7,6 +7,7 @@ import ProductModal from './ProductModal';
 import { useLanguage } from '../i18n/LanguageContext';
 import { Button, EmptyState, ProductCardSkeleton } from './ui/Primitives';
 import { cn } from '../utils/cn';
+import { getProductSearchFields, matchesSmartQuery } from '../utils/smartSearch';
 
 const Catalog = ({
   products,
@@ -88,17 +89,7 @@ const Catalog = ({
     if (selectedCategory && Number(product.categoryId) !== Number(selectedCategory)) return false;
     if (showDiscounted && !(Number(product.discount) > 0)) return false;
     if (searchQuery) {
-      const query = searchQuery.toLowerCase();
-      const matchName =
-        product[`name${language === 'uz' ? 'Uz' : language === 'ru' ? 'Ru' : 'En'}`]
-          ?.toLowerCase()
-          .includes(query) || product.name?.toLowerCase().includes(query);
-      const matchDescription =
-        product[`description${language === 'uz' ? 'Uz' : language === 'ru' ? 'Ru' : 'En'}`]
-          ?.toLowerCase()
-          .includes(query) || product.description?.toLowerCase().includes(query);
-      const matchMaterial = product.material?.toLowerCase().includes(query);
-      if (!matchName && !matchDescription && !matchMaterial) return false;
+      if (!matchesSmartQuery(getProductSearchFields(product), searchQuery)) return false;
     }
 
     return true;
