@@ -75,8 +75,8 @@ const ProductEditModal = ({ product, categories, onSave, onClose }) => {
     const [isTranslating, setIsTranslating] = useState(false);
 
     const handleAutoTranslate = async () => {
-        const sourceName = (formData.nameRu || formData.nameUz || formData.nameEn || '').trim();
-        const sourceDesc = (formData.descriptionRu || formData.descriptionUz || formData.descriptionEn || '').trim();
+        const sourceName = (formData.nameUz || formData.nameRu || formData.nameEn || '').trim();
+        const sourceDesc = (formData.descriptionUz || formData.descriptionRu || formData.descriptionEn || '').trim();
         if (!sourceName && !sourceDesc) {
             toast.warning("Avval kamida bitta tilda nom yoki tavsif kiriting!");
             return;
@@ -86,10 +86,10 @@ const ProductEditModal = ({ product, categories, onSave, onClose }) => {
             const res = await autoTranslateFields({ name: sourceName, description: sourceDesc });
             setFormData((prev) => ({
                 ...prev,
-                nameUz: res.name_uz || prev.nameUz,
+                nameUz: prev.nameUz || res.name_uz || '',
                 nameRu: res.name_ru || prev.nameRu,
                 nameEn: res.name_en || prev.nameEn,
-                descriptionUz: sourceDesc ? (res.description_uz || prev.descriptionUz) : prev.descriptionUz,
+                descriptionUz: prev.descriptionUz || (sourceDesc ? (res.description_uz || '') : ''),
                 descriptionRu: sourceDesc ? (res.description_ru || prev.descriptionRu) : prev.descriptionRu,
                 descriptionEn: sourceDesc ? (res.description_en || prev.descriptionEn) : prev.descriptionEn,
             }));

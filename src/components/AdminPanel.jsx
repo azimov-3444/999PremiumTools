@@ -80,8 +80,8 @@ const AdminPanel = ({
     const [translatingNewProduct, setTranslatingNewProduct] = useState(false);
 
     const handleAutoTranslateNewProduct = async () => {
-        const sourceName = (newProduct.nameRu || newProduct.nameUz || newProduct.nameEn || '').trim();
-        const sourceDesc = (newProduct.descriptionRu || newProduct.descriptionUz || newProduct.descriptionEn || '').trim();
+        const sourceName = (newProduct.nameUz || newProduct.nameRu || newProduct.nameEn || '').trim();
+        const sourceDesc = (newProduct.descriptionUz || newProduct.descriptionRu || newProduct.descriptionEn || '').trim();
         if (!sourceName && !sourceDesc) {
             toast.warning("Avval kamida bitta tilda nom yoki tavsif kiriting!");
             return;
@@ -91,10 +91,10 @@ const AdminPanel = ({
             const res = await autoTranslateFields({ name: sourceName, description: sourceDesc });
             setNewProduct((prev) => ({
                 ...prev,
-                nameUz: res.name_uz || prev.nameUz,
+                nameUz: prev.nameUz || res.name_uz || '',
                 nameRu: res.name_ru || prev.nameRu,
                 nameEn: res.name_en || prev.nameEn,
-                descriptionUz: sourceDesc ? (res.description_uz || prev.descriptionUz) : prev.descriptionUz,
+                descriptionUz: prev.descriptionUz || (sourceDesc ? (res.description_uz || '') : ''),
                 descriptionRu: sourceDesc ? (res.description_ru || prev.descriptionRu) : prev.descriptionRu,
                 descriptionEn: sourceDesc ? (res.description_en || prev.descriptionEn) : prev.descriptionEn,
             }));

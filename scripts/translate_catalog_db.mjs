@@ -14,46 +14,53 @@ const hasTranslatableWord = (s = '') => {
     return /[a-zA-Z\u0400-\u04FF]{3,}/.test(cleaned);
 };
 
-// Choose the cleanest source string (prefer Russian when Cyrillic exists, otherwise name_uz / name)
+// Always prefer the user's original Uzbek name as the authoritative source
 const pickSourceText = (uz, ru, en, fallback = '') => {
-    const cRu = String(ru || '').trim();
     const cUz = String(uz || '').trim();
+    const cFallback = String(fallback || '').trim();
+    const cRu = String(ru || '').trim();
     const cEn = String(en || '').trim();
-    if (cRu && hasCyrillic(cRu)) return cRu;
     if (cUz) return cUz;
+    if (cFallback) return cFallback;
     if (cRu) return cRu;
     if (cEn) return cEn;
-    return String(fallback || '').trim();
+    return '';
 };
 
 const run = async () => {
     await connectDB();
 
-    // 1. Clean & translate all categories (fixing known typos like "Magnetic Tumbller", "Кампрессоры", "Scales ")
+    // 1. Clean & translate categories to RU/EN only — NEVER overwrite original Uzbek (Category.name / name_uz)
     const catOverrides = {
         'Galtovka': { name_uz: 'Galtovka', name_ru: 'Галтовка', name_en: 'Magnetic Tumbler' },
-        'Bur Chotkalar': { name_uz: 'Bur shyotkalar', name_ru: 'Полировальные щётки', name_en: 'Polishing Brushes' },
+        'Bur Chotkalar': { name_uz: 'Bur Chotkalar', name_ru: 'Полировальные щётки', name_en: 'Polishing Brushes' },
         'Moykalar': { name_uz: 'Moykalar', name_ru: 'Мойки', name_en: 'Washers & Cleaners' },
-        'Analitik Torozlar': { name_uz: 'Analitik tarozilar', name_ru: 'Аналитические весы', name_en: 'Analytical Scales' },
-        'Torozlar': { name_uz: 'Tarozilar', name_ru: 'Весы', name_en: 'Scales' },
-        'Barcha': { name_uz: 'Barchasi', name_ru: 'Все', name_en: 'All' },
+        'Analitik Torozlar': { name_uz: 'Analitik Torozlar', name_ru: 'Аналитические весы', name_en: 'Analytical Scales' },
+        'Torozlar': { name_uz: 'Torozlar', name_ru: 'Весы', name_en: 'Scales' },
+        'Barcha': { name_uz: 'Barcha', name_ru: 'Все', name_en: 'All' },
         'Kompressorlar': { name_uz: 'Kompressorlar', name_ru: 'Компрессоры', name_en: 'Compressors' },
-        'Apok': { name_uz: 'Apok (opoka)', name_ru: 'Опока', name_en: 'Casting Flasks' },
+        'Apok': { name_uz: 'Apok', name_ru: 'Опока', name_en: 'Casting Flasks' },
     };
 
     const categories = await Category.find().lean();
     let updatedCats = 0;
     for (const cat of categories) {
         const key = String(cat.name || '').trim();
+        const preservedUz = String(cat.name_uz || cat.name || '').trim();
         let next = catOverrides[key];
-        if (!next) {
+        if (next) {
+            next = {
+                name_uz: preservedUz || next.name_uz,
+                name_ru: next.name_ru,
+                name_en: next.name_en,
+            };
+        } else {
             const src = pickSourceText(cat.name_uz, cat.name_ru, cat.name_en, cat.name);
             if (!src) continue;
-            const [uz] = await translateBatch([src], 'uz');
             const [ru] = await translateBatch([src], 'ru');
             const [en] = await translateBatch([src], 'en');
             next = {
-                name_uz: (uz || cat.name_uz || src).trim(),
+                name_uz: preservedUz || src,
                 name_ru: (ru || cat.name_ru || src).trim(),
                 name_en: (en || cat.name_en || src).trim(),
             };
@@ -70,7 +77,8 @@ const run = async () => {
     }
     console.log(`Categories updated: ${updatedCats}/${categories.length}`);
 
-    // 2. Scan all products and collect those needing UZ / RU / EN name or description translation
+    // 2. Scan all products and collect those needing RU / EN name or description translation
+    // Original Uzbek names and descriptions are NEVER overwritten.
     const products = await Product.find()
         .select('id name name_uz name_ru name_en description description_uz description_ru description_en')
         .lean();
@@ -85,12 +93,10 @@ const run = async () => {
         const enName = String(p.name_en || '').trim();
 
         const needsName =
-            !uzName ||
             !ruName ||
             !enName ||
-            hasCyrillic(uzName) ||
             hasCyrillic(enName) ||
-            ((uzName === enName || uzName === ruName) && hasTranslatableWord(srcName));
+            ((!hasCyrillic(ruName) || ruName === enName) && hasTranslatableWord(srcName));
 
         if (needsName && srcName) {
             toTranslateName.push({ id: p.id, src: srcName, uz: uzName, ru: ruName, en: enName });
@@ -102,38 +108,33 @@ const run = async () => {
             const ruDesc = String(p.description_ru || '').trim();
             const enDesc = String(p.description_en || '').trim();
             const needsDesc =
-                !uzDesc ||
                 !ruDesc ||
                 !enDesc ||
-                hasCyrillic(uzDesc) ||
                 hasCyrillic(enDesc) ||
-                ((uzDesc === enDesc || uzDesc === ruDesc) && hasTranslatableWord(srcDesc));
+                ((!hasCyrillic(ruDesc) || ruDesc === enDesc) && hasTranslatableWord(srcDesc));
             if (needsDesc) {
                 toTranslateDesc.push({ id: p.id, src: srcDesc, uz: uzDesc, ru: ruDesc, en: enDesc });
             }
         }
     }
 
-    console.log(`Total products: ${products.length} | Names to translate: ${toTranslateName.length} | Descriptions to translate: ${toTranslateDesc.length}`);
+    console.log(`Total products: ${products.length} | Names to translate (RU/EN): ${toTranslateName.length} | Descriptions to translate (RU/EN): ${toTranslateDesc.length}`);
 
     // Deduplicate identical source strings to drastically cut API calls and maximize speed!
     const uniqueNameSources = Array.from(new Set(toTranslateName.map((x) => preCleanCatalogText(x.src))));
     console.log(`Unique name strings to translate: ${uniqueNameSources.length}`);
 
-    const nameCacheUz = new Map();
     const nameCacheRu = new Map();
     const nameCacheEn = new Map();
 
     const STEP = 50;
     for (let i = 0; i < uniqueNameSources.length; i += STEP) {
         const slice = uniqueNameSources.slice(i, i + STEP);
-        const [uzOut, ruOut, enOut] = await Promise.all([
-            translateBatch(slice, 'uz'),
+        const [ruOut, enOut] = await Promise.all([
             translateBatch(slice, 'ru'),
             translateBatch(slice, 'en'),
         ]);
         slice.forEach((srcKey, idx) => {
-            nameCacheUz.set(srcKey, postCleanTranslatedText(uzOut[idx] || srcKey, 'uz'));
             nameCacheRu.set(srcKey, postCleanTranslatedText(ruOut[idx] || srcKey, 'ru'));
             nameCacheEn.set(srcKey, postCleanTranslatedText(enOut[idx] || srcKey, 'en'));
         });
@@ -143,9 +144,6 @@ const run = async () => {
     const bulkOps = [];
     for (const item of toTranslateName) {
         const key = preCleanCatalogText(item.src);
-        const nextUz = (!item.uz || hasCyrillic(item.uz) || item.uz === item.en || item.uz === item.ru)
-            ? (nameCacheUz.get(key) || item.uz || item.src)
-            : item.uz;
         const nextRu = (!item.ru || !hasCyrillic(item.ru) || item.ru === item.uz)
             ? (nameCacheRu.get(key) || item.ru || item.src)
             : item.ru;
@@ -153,38 +151,34 @@ const run = async () => {
             ? (nameCacheEn.get(key) || item.en || item.src)
             : item.en;
 
-        if (nextUz !== item.uz || nextRu !== item.ru || nextEn !== item.en) {
+        const setFields = {};
+        if (!item.uz && item.src) setFields.name_uz = item.src;
+        if (nextRu !== item.ru) setFields.name_ru = nextRu;
+        if (nextEn !== item.en) setFields.name_en = nextEn;
+
+        if (Object.keys(setFields).length > 0) {
             bulkOps.push({
                 updateOne: {
                     filter: { id: item.id },
-                    update: {
-                        $set: {
-                            name_uz: nextUz,
-                            name_ru: nextRu,
-                            name_en: nextEn,
-                        }
-                    }
+                    update: { $set: setFields }
                 }
             });
         }
     }
 
-    // Translate missing/untranslated descriptions
+    // Translate missing/untranslated descriptions (RU/EN only — never overwrite existing description_uz)
     if (toTranslateDesc.length > 0) {
         const uniqueDescSources = Array.from(new Set(toTranslateDesc.map((x) => preCleanCatalogText(x.src))));
         console.log(`Unique descriptions to translate: ${uniqueDescSources.length}`);
-        const dUz = new Map();
         const dRu = new Map();
         const dEn = new Map();
         for (let i = 0; i < uniqueDescSources.length; i += 10) {
             const slice = uniqueDescSources.slice(i, i + 10);
-            const [uzOut, ruOut, enOut] = await Promise.all([
-                translateBatch(slice, 'uz'),
+            const [ruOut, enOut] = await Promise.all([
                 translateBatch(slice, 'ru'),
                 translateBatch(slice, 'en'),
             ]);
             slice.forEach((srcKey, idx) => {
-                dUz.set(srcKey, postCleanTranslatedText(uzOut[idx] || srcKey, 'uz'));
                 dRu.set(srcKey, postCleanTranslatedText(ruOut[idx] || srcKey, 'ru'));
                 dEn.set(srcKey, postCleanTranslatedText(enOut[idx] || srcKey, 'en'));
             });
@@ -193,20 +187,19 @@ const run = async () => {
 
         for (const item of toTranslateDesc) {
             const key = preCleanCatalogText(item.src);
-            const nextUz = (!item.uz || hasCyrillic(item.uz) || item.uz === item.en) ? (dUz.get(key) || item.uz || item.src) : item.uz;
             const nextRu = (!item.ru || !hasCyrillic(item.ru) || item.ru === item.uz) ? (dRu.get(key) || item.ru || item.src) : item.ru;
             const nextEn = (!item.en || hasCyrillic(item.en) || item.en === item.uz) ? (dEn.get(key) || item.en || item.src) : item.en;
-            if (nextUz !== item.uz || nextRu !== item.ru || nextEn !== item.en) {
+
+            const setFields = {};
+            if (!item.uz && item.src) setFields.description_uz = item.src;
+            if (nextRu !== item.ru) setFields.description_ru = nextRu;
+            if (nextEn !== item.en) setFields.description_en = nextEn;
+
+            if (Object.keys(setFields).length > 0) {
                 bulkOps.push({
                     updateOne: {
                         filter: { id: item.id },
-                        update: {
-                            $set: {
-                                description_uz: nextUz,
-                                description_ru: nextRu,
-                                description_en: nextEn,
-                            }
-                        }
+                        update: { $set: setFields }
                     }
                 });
             }
