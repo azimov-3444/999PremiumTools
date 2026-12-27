@@ -6,8 +6,8 @@ const SEO = ({ title, description, keywords, image, url }) => {
     const fullTitle = title ? `${title} | ${siteTitle}` : siteTitle;
     const defaultDescription = "Toshkentda eng sifatli zargarlik uskunalari, polir mashinalar, tarozi va o'lchov asboblari. Kafolat va yetkazib berish xizmati.";
     const defaultKeywords = "zargarlik uskunalari, zargar asboblari, polir mashina, tarozi, mikroskop, toshkent zargar, 999 premium tools";
-    const defaultImage = 'https://999premiumtools.uz/logo.png';
-    const defaultUrl = 'https://999premiumtools.uz/';
+    const defaultImage = 'https://999premiumtools.com/logo.png';
+    const defaultUrl = 'https://999premiumtools.com/';
 
     return (
         <Helmet>
