@@ -321,7 +321,7 @@ function AppContent() {
     setCurrentUser(user);
     setAdminDataLoaded(false);
     localStorage.setItem('currentUser', JSON.stringify(user));
-    navigate('/profile');
+    navigate(['moderator', 'admin', 'super_admin'].includes(user.role) ? '/admin' : '/profile');
   };
 
   const handleProfileUpdated = (updatedUser) => {

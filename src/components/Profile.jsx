@@ -293,6 +293,16 @@ const Profile = ({ currentUser, onProfileUpdated, onReorder, onNavigate, onLogou
                     'Shaxsiy kabinet'}
                 </h1>
                 <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-white/70">
+                  {['moderator', 'admin', 'super_admin'].includes(currentUser?.role) && (
+                    <span className="inline-flex items-center gap-1 rounded-full bg-gold/25 px-2.5 py-0.5 font-bold text-gold ring-1 ring-gold/40">
+                      <ShieldCheck className="size-3" />
+                      {currentUser.role === 'super_admin'
+                        ? 'Super Admin'
+                        : currentUser.role === 'admin'
+                        ? 'Admin'
+                        : 'Moderator'}
+                    </span>
+                  )}
                   {currentUser?.companyName && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-white/10 px-2.5 py-0.5 font-semibold text-white">
                       <Building2 className="size-3 text-gold" />
@@ -316,6 +326,12 @@ const Profile = ({ currentUser, onProfileUpdated, onReorder, onNavigate, onLogou
             </div>
 
             <div className="flex flex-wrap gap-2">
+              {['moderator', 'admin', 'super_admin'].includes(currentUser?.role) && (
+                <Button variant="primary" size="sm" onClick={() => onNavigate?.('admin')}>
+                  <ShieldCheck className="size-4" />
+                  <span>{t.navbar.adminPanel}</span>
+                </Button>
+              )}
               <Button variant="glass" size="sm" onClick={() => onNavigate?.('catalog')}>
                 {t.navbar.catalog}
               </Button>

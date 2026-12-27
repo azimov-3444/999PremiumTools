@@ -325,33 +325,45 @@ export const createTelegramBot = ({
                 });
 
                 if (result?.ok) {
-                    const needsPhone = !result.user?.phone;
+                    const isTgStaff = ['moderator', 'admin', 'super_admin'].includes(result.user?.role);
+                    const needsPhone = !isTgStaff && !result.user?.phone;
                     const has2FA = Boolean(result.user?.two_fa_enabled);
-                    const replyExtra = needsPhone
-                        ? {
-                            reply_markup: {
-                                keyboard: [[{ text: '📱 Telefon raqamni ulashish', request_contact: true }]],
-                                resize_keyboard: true,
-                                one_time_keyboard: true
+                    const replyExtra = isTgStaff
+                        ? { reply_markup: adminKeyboard }
+                        : needsPhone
+                            ? {
+                                reply_markup: {
+                                    keyboard: [[{ text: '📱 Telefon raqamni ulashish', request_contact: true }]],
+                                    resize_keyboard: true,
+                                    one_time_keyboard: true
+                                }
                             }
-                        }
-                        : undefined;
-                    await sendMessage(chatId, [
-                        result.isNewUser
+                            : undefined;
+
+                    const headerLine = isTgStaff
+                        ? (result.isNewUser
+                            ? '<b>👑 999 Premium Tools — Admin sifatida ro‘yxatdan o‘tdingiz!</b>'
+                            : '<b>👑 999 Premium Tools — Admin sifatida tizimga kirdingiz!</b>')
+                        : (result.isNewUser
                             ? '<b>✅ 999 Premium Tools — Siz ro‘yxatdan o‘tdingiz!</b>'
-                            : '<b>✅ 999 Premium Tools — Tizimga kirdingiz!</b>',
+                            : '<b>✅ 999 Premium Tools — Tizimga kirdingiz!</b>');
+
+                    await sendMessage(chatId, [
+                        headerLine,
                         '',
                         `Xush kelibsiz, <b>${escapeHtml(result.user?.first_name || 'Mijoz')}</b>!`,
-                        result.isNewUser
-                            ? 'Endi veb-saytga kiravering — hisobingiz avtomatik ochiladi.'
-                            : 'Endi veb-saytga kiravering.',
+                        isTgStaff
+                            ? 'Endi veb-saytga kiravering — Admin Panel siz uchun avtomatik ochiladi.'
+                            : (result.isNewUser
+                                ? 'Endi veb-saytga kiravering — hisobingiz avtomatik ochiladi.'
+                                : 'Endi veb-saytga kiravering.'),
                         has2FA
                             ? '\n🔒 <i>Ikki bosqichli autentifikatsiya yoqilgan — veb-saytda parolingizni kiriting.</i>'
                             : '',
                         needsPhone
                             ? "\n📱 Buyurtmalarda qayta yozmaslik uchun quyidagi tugma orqali telefon raqamingizni 1 bosishda ulashishingiz mumkin:"
                             : '',
-                        '<i>Buyurtmangiz holati o‘zgarganda ham shu yerda xabar beramiz.</i>'
+                        !isTgStaff ? '<i>Buyurtmangiz holati o‘zgarganda ham shu yerda xabar beramiz.</i>' : ''
                     ].filter(Boolean).join('\n'), replyExtra);
                 } else {
                     await sendMessage(chatId, `❌ ${escapeHtml(result?.error || 'Kirish kodi noto‘g‘ri yoki eskirgan.')}`);

@@ -554,7 +554,20 @@ const AdminPanel = ({
                                     {users.map((user) => (
                                         <tr key={user.email} className="border-b hover:bg-gray-50">
                                             <td className="py-3 px-4">{user.firstName} {user.lastName}</td>
-                                            <td className="py-3 px-4">{user.email}</td>
+                                            <td className="py-3 px-4">
+                                                {user.telegramChatId || String(user.email || '').endsWith('@telegram.999tools.local') ? (
+                                                    <div className="flex flex-wrap items-center gap-1.5">
+                                                        <span className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2.5 py-0.5 text-xs font-bold text-sky-700">
+                                                            ✈️ Telegram
+                                                        </span>
+                                                        <span className="font-mono text-xs text-gray-600">
+                                                            {user.telegram || (user.telegramChatId ? `ID: ${user.telegramChatId}` : user.email)}
+                                                        </span>
+                                                    </div>
+                                                ) : (
+                                                    user.email
+                                                )}
+                                            </td>
                                             <td className="py-3 px-4">
                                                 {new Date(user.registeredAt).toLocaleDateString()}
                                             </td>
