@@ -8,6 +8,13 @@ import { Button, EmptyState, ProductCardSkeleton } from './ui/Primitives';
 import { cn } from '../utils/cn';
 import { getProductSearchFields, matchesSmartQuery } from '../utils/smartSearch';
 
+const hashWithSeed = (id, seed) => {
+  let x = (Number(id) || 0) ^ seed;
+  x = Math.imul(x ^ (x >>> 16), 0x45d9f3b);
+  x = Math.imul(x ^ (x >>> 16), 0x45d9f3b);
+  return (x ^ (x >>> 16)) >>> 0;
+};
+
 const Catalog = ({
   products,
   categories,
@@ -24,6 +31,7 @@ const Catalog = ({
   const [showFeatured, setShowFeatured] = useState(false);
   const [showDiscounted, setShowDiscounted] = useState(false);
   const [visibleCount, setVisibleCount] = useState(12);
+  const [shuffleSeed] = useState(() => Math.floor(Math.random() * 0x7fffffff) + 1);
 
   useEffect(() => {
     setVisibleCount(12);
@@ -50,18 +58,15 @@ const Catalog = ({
     }
   }, [searchParams, navigate]);
 
-  // Deterministic order so cards never jump when review summaries or edits update
+  // Fresh random order on each catalog visit, stable during scrolling/filtering/updates
   const orderedProducts = useMemo(() => {
     return [...products].sort((a, b) => {
       const aStock = a.inStock !== false ? 1 : 0;
       const bStock = b.inStock !== false ? 1 : 0;
       if (bStock !== aStock) return bStock - aStock;
-      const aPriority = (a.bestSeller ? 2 : 0) + (a.featured ? 1 : 0);
-      const bPriority = (b.bestSeller ? 2 : 0) + (b.featured ? 1 : 0);
-      if (bPriority !== aPriority) return bPriority - aPriority;
-      return Number(a.id || 0) - Number(b.id || 0);
+      return hashWithSeed(a.id, shuffleSeed) - hashWithSeed(b.id, shuffleSeed);
     });
-  }, [products]);
+  }, [products, shuffleSeed]);
 
   const getCategoryLabel = (category) =>
     category?.[`name${language === 'uz' ? 'Uz' : language === 'ru' ? 'Ru' : 'En'}`] ||

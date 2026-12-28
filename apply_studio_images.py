@@ -6,6 +6,13 @@ from dotenv import load_dotenv
 load_dotenv()
 mongo_uri = os.getenv("MONGO_URI", "mongodb+srv://Kyro_Project:azimov_3444@cluster0.mgauugq.mongodb.net/premium_tools_db?retryWrites=true&w=majority&appName=Cluster0")
 
+STUDIO_CDN_ORIGIN = "https://999-premium-tools.vercel.app"
+
+def to_live_url(u: str) -> str:
+    if u.startswith("/"):
+        return f"{STUDIO_CDN_ORIGIN}{u}"
+    return u
+
 def apply_studio_images():
     progress_file = "studio_processing_progress.json"
     if not os.path.exists(progress_file):
@@ -46,7 +53,7 @@ def apply_studio_images():
         requests_list = []
         for pid_str, url_map in processed_map.items():
             pid = int(pid_str)
-            urls = list(url_map.values())
+            urls = [to_live_url(u) for u in url_map.values()]
             main_url = urls[0]
             images_list = [{"url": u, "is_primary": idx == 0} for idx, u in enumerate(urls)]
 
