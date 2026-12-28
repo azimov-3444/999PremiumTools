@@ -34,6 +34,7 @@ const Landing = ({
 }) => {
   const { t, language } = useLanguage();
   const [activeBanner, setActiveBanner] = useState(0);
+  const [landingSeed] = useState(() => Math.floor(Math.random() * 0x7fffffff) + 1);
   const pageRef = useRef(null);
 
   const localizedField = (item, base) =>
@@ -64,16 +65,25 @@ const Landing = ({
     onNavigate(heroButtonLink.replace(/^\/+/, ''));
   };
 
-  // Surface real featured / best-selling equipment right on the landing page
+  // Surface featured / best-selling equipment on landing page in fresh random order per visit
   const showcaseProducts = useMemo(() => {
     if (!products.length) return [];
-    const prioritized = [...products].sort((a, b) => {
-      const aScore = (a.bestSeller ? 2 : 0) + (a.featured ? 1 : 0);
-      const bScore = (b.bestSeller ? 2 : 0) + (b.featured ? 1 : 0);
-      return bScore - aScore;
-    });
+    const rank = (id) => {
+      let h = ((Number(id) || 0) ^ landingSeed) >>> 0;
+      h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+      h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+      return (h ^ (h >>> 16)) >>> 0;
+    };
+    const prioritized = [...products]
+      .filter((p) => p.inStock !== false)
+      .sort((a, b) => {
+        const aScore = (a.bestSeller ? 2 : 0) + (a.featured ? 1 : 0);
+        const bScore = (b.bestSeller ? 2 : 0) + (b.featured ? 1 : 0);
+        if (bScore !== aScore) return bScore - aScore;
+        return rank(a.id) - rank(b.id);
+      });
     return prioritized.slice(0, 4);
-  }, [products]);
+  }, [products, landingSeed]);
 
   useEffect(() => {
     if (bannerItems.length <= 1) return undefined;

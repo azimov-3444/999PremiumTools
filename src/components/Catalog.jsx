@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { ChevronDown, Percent, Search, SlidersHorizontal, Sparkles, X } from 'lucide-react';
 import SEO from './SEO';
 import ProductCard from './ProductCard';
@@ -8,11 +8,30 @@ import { Button, EmptyState, ProductCardSkeleton } from './ui/Primitives';
 import { cn } from '../utils/cn';
 import { getProductSearchFields, matchesSmartQuery } from '../utils/smartSearch';
 
-const hashWithSeed = (id, seed) => {
-  let x = (Number(id) || 0) ^ seed;
-  x = Math.imul(x ^ (x >>> 16), 0x45d9f3b);
-  x = Math.imul(x ^ (x >>> 16), 0x45d9f3b);
-  return (x ^ (x >>> 16)) >>> 0;
+const createSeed = () => Math.floor(Math.random() * 0x7fffffff) + 1;
+
+const mulberry32 = (seed) => {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+};
+
+const shuffleWithSeed = (items, seed) => {
+  const arr = [...items];
+  // Sort by id first so input order never affects seeded permutation
+  arr.sort((a, b) => (Number(a.id) || 0) - (Number(b.id) || 0));
+  const rand = mulberry32(seed);
+  for (let i = arr.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rand() * (i + 1));
+    const tmp = arr[i];
+    arr[i] = arr[j];
+    arr[j] = tmp;
+  }
+  return arr;
 };
 
 const Catalog = ({
@@ -25,13 +44,19 @@ const Catalog = ({
 }) => {
   const { t, language } = useLanguage();
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
   const [selectedCategory, setSelectedCategory] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [showFeatured, setShowFeatured] = useState(false);
   const [showDiscounted, setShowDiscounted] = useState(false);
   const [visibleCount, setVisibleCount] = useState(12);
-  const [shuffleSeed] = useState(() => Math.floor(Math.random() * 0x7fffffff) + 1);
+  const [shuffleSeed, setShuffleSeed] = useState(createSeed);
+
+  // Re-randomize whenever the user navigates to /catalog or switches category
+  useEffect(() => {
+    setShuffleSeed(createSeed());
+  }, [location.key, selectedCategory]);
 
   useEffect(() => {
     setVisibleCount(12);
@@ -58,14 +83,14 @@ const Catalog = ({
     }
   }, [searchParams, navigate]);
 
-  // Fresh random order on each catalog visit, stable during scrolling/filtering/updates
+  // Uniform Fisher-Yates random order on each catalog visit/category, stable during scroll & updates
   const orderedProducts = useMemo(() => {
-    return [...products].sort((a, b) => {
-      const aStock = a.inStock !== false ? 1 : 0;
-      const bStock = b.inStock !== false ? 1 : 0;
-      if (bStock !== aStock) return bStock - aStock;
-      return hashWithSeed(a.id, shuffleSeed) - hashWithSeed(b.id, shuffleSeed);
-    });
+    const inStock = products.filter((p) => p.inStock !== false);
+    const outOfStock = products.filter((p) => p.inStock === false);
+    return [
+      ...shuffleWithSeed(inStock, shuffleSeed),
+      ...shuffleWithSeed(outOfStock, shuffleSeed ^ 0x9e3779b9),
+    ];
   }, [products, shuffleSeed]);
 
   const getCategoryLabel = (category) =>
@@ -104,6 +129,7 @@ const Catalog = ({
     setSelectedCategory(null);
     setShowFeatured(false);
     setShowDiscounted(false);
+    setShuffleSeed(createSeed());
     if (searchParams.has('discount') || searchParams.has('category') || searchParams.has('productId')) {
       setSearchParams({}, { replace: true });
     }
