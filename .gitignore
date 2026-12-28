@@ -25,5 +25,20 @@ npm-debug.log*
 # Misc
 .cache
 
+# Local AI Studio / Python environment & temporary caches
+.venv_studio/
+models/
+backups/
+temp_catalog_images/
+processed_samples/
+flow_chrome_profile/
+__pycache__/
+*.pyc
+*.tmp
+*.tmp.jpg
+backup_*.json
+products_studio_catalog.json
+*_progress.json
+
 # Weather Bot
 weather-bot/

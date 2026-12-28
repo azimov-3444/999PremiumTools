@@ -12,18 +12,6 @@ const parseEnvIdList = (value = '') =>
 
 export const normalizePhone = (phone = '') => String(phone || '').replace(/\D+/g, '');
 
-export const ORDER_STATUS_META = {
-    new: { label: 'Yangi', emoji: '🟡' },
-    contacted: { label: 'Tasdiq kutilmoqda', emoji: '📞' },
-    awaiting_confirmation: { label: 'Klient tasdiqi kutilmoqda', emoji: '📞' },
-    preparing: { label: "Yig'ilmoqda", emoji: '📦' },
-    shipped: { label: "Yo'lda", emoji: '🚚' },
-    delivered: { label: 'Yetkazildi', emoji: '✅' },
-    completed: { label: 'Klient tasdiqladi', emoji: '🏁' },
-    done: { label: 'Yakunlandi', emoji: '🏁' },
-    cancelled: { label: 'Bekor qilindi', emoji: '❌' }
-};
-
 export const ADMIN_SETTABLE_ORDER_STATUSES = [
     'awaiting_confirmation',
     'preparing',

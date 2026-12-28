@@ -43,11 +43,3 @@ export const writeCache = (key, data, { stripLargeDataUrls = false } = {}) => {
     // Ignore quota / private-mode storage errors silently
   }
 };
-
-export const clearCache = (key) => {
-  try {
-    localStorage.removeItem(`${CACHE_PREFIX}${key}`);
-  } catch {
-    // Ignore
-  }
-};

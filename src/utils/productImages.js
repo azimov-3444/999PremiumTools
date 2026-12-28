@@ -14,12 +14,22 @@ const isValidImageUrl = (url) => {
     );
 };
 
+export const getFullResFallbackUrl = (url) => {
+    if (typeof url !== 'string') return url;
+    if (url.includes('hel1.your-objectstorage.com') && /\.\d+x\d+_q\d+[^/]*$/i.test(url)) {
+        return url.replace(/\.\d+x\d+_q\d+[^/]*$/i, '');
+    }
+    return url;
+};
+
 const normalizeImage = (image, isPrimary = false) => {
     const url = typeof image === 'string' ? image : image?.url;
     if (!isValidImageUrl(url)) return null;
 
+    const cleanUrl = url.trim();
     return {
-        url: url.trim(),
+        url: cleanUrl,
+        hdUrl: getFullResFallbackUrl(cleanUrl),
         is_primary: Boolean(image?.is_primary ?? image?.isPrimary ?? isPrimary)
     };
 };

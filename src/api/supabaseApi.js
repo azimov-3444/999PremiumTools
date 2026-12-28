@@ -120,16 +120,7 @@ const resolveMediaUrl = (url) => {
     return url;
 };
 
-// Lazy-load Supabase client ONLY when an admin actually uploads an image
-let supabaseClientPromise = null;
-const getSupabaseClient = async () => {
-    if (!supabaseClientPromise) {
-        supabaseClientPromise = import('../supabase').then((mod) => mod.supabase);
-    }
-    return supabaseClientPromise;
-};
-
-// Helper to compress image file to small Data URL if Supabase storage fails or is unavailable
+// Helper to compress image file to optimized JPEG Data URL
 export const compressImageFile = async (file, maxWidth = 1200, maxHeight = 1200, quality = 0.8) => {
     if (!file) return '';
     if (typeof file === 'string') return file;
@@ -177,49 +168,15 @@ export const compressImageFile = async (file, maxWidth = 1200, maxHeight = 1200,
     });
 };
 
-// Helper: Upload image to Supabase Storage (with retry and Data URL fallback)
-export const uploadImage = async (file, bucket = 'products') => {
+// Helper: Compress uploaded image file to optimized JPEG Data URL
+export const uploadImage = async (file) => {
     if (!file) return '';
     if (typeof file === 'string') return file;
 
-    const fileExt = file.name ? file.name.split('.').pop() : 'jpg';
-    const fileName = `${Date.now()}_${Math.random().toString(36).substring(2)}.${fileExt}`;
-    const filePath = `${fileName}`;
+    const dataUrl = await compressImageFile(file);
+    if (dataUrl) return dataUrl;
 
-    let lastError = null;
-    const supabase = await getSupabaseClient();
-
-    // Try Supabase storage upload with up to 2 attempts
-    for (let attempt = 1; attempt <= 2; attempt++) {
-        try {
-            const { data, error } = await supabase.storage
-                .from(bucket)
-                .upload(filePath, file, { upsert: true });
-
-            if (!error && data) {
-                const { data: { publicUrl } } = supabase.storage
-                    .from(bucket)
-                    .getPublicUrl(filePath);
-                if (publicUrl) return publicUrl;
-            } else if (error) {
-                lastError = error;
-            }
-        } catch (err) {
-            lastError = err;
-        }
-
-        if (attempt < 2) {
-            await new Promise((r) => setTimeout(r, 800));
-        }
-    }
-
-    console.warn(`Supabase storage error/timeout for bucket '${bucket}', using compressed image data URL fallback:`, lastError);
-
-    // Fallback: compress image file and return base64 Data URL
-    const fallbackUrl = await compressImageFile(file);
-    if (fallbackUrl) return fallbackUrl;
-
-    throw lastError || new Error("Rasm yuklashda kutilmagan xatolik yuz berdi");
+    throw new Error("Rasm yuklashda kutilmagan xatolik yuz berdi");
 };
 
 // Converters
@@ -632,34 +589,10 @@ export const createOrder = async (orderData) => {
     }
 };
 
-export const getAverageRating = async (productId) => {
-    const reviews = await getProductReviews(productId);
-    if (reviews.length === 0) return 0;
-    const sum = reviews.reduce((acc, review) => acc + review.rating, 0);
-    return sum / reviews.length;
-};
-
 // ==================== BEST SELLER API ====================
 
 export const updateProductBestSeller = async (productId, isBestSeller) => {
     const res = await api.put(`/products/${productId}`, { best_seller: isBestSeller });
-    return convertProductToCamelCase(res.data);
-};
-
-export const getBestSellers = async () => {
-    const products = await getAllProducts();
-    return products.filter(p => p.bestSeller);
-};
-
-//  ==================== DISCOUNT API ====================
-
-export const getDiscountedProducts = async () => {
-    const products = await getAllProducts();
-    return products.filter(p => p.discount > 0).sort((a, b) => b.discount - a.discount);
-};
-
-export const updateProductDiscount = async (productId, discount) => {
-    const res = await api.put(`/products/${productId}`, { discount });
     return convertProductToCamelCase(res.data);
 };
 
@@ -777,19 +710,6 @@ export const checkTelegramLoginStatus = async (code) => {
     return res.data?.user
         ? { ...res.data, user: convertUserToCamelCase(res.data.user) }
         : res.data;
-};
-
-export const requestPasswordReset = async (identifier) => {
-    const res = await api.post('/auth/forgot-password', { identifier });
-    return res.data;
-};
-
-export const resetPassword = async ({ identifier, code, newPassword }) => {
-    const res = await api.post('/auth/reset-password', { identifier, code, newPassword });
-    if (res.data?.user?.token) {
-        setAuthToken(res.data.user.token);
-    }
-    return res.data?.user ? convertUserToCamelCase(res.data.user) : null;
 };
 
 export const verifyTelegram2FA = async (code, password) => {

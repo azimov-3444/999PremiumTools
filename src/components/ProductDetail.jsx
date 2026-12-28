@@ -51,6 +51,7 @@ const ProductDetail = ({
 
   const [activeImage, setActiveImage] = useState(0);
   const [failedImageUrls, setFailedImageUrls] = useState([]);
+  const [failedHdUrls, setFailedHdUrls] = useState([]);
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('details');
   const [copied, setCopied] = useState(false);
@@ -74,6 +75,7 @@ const ProductDetail = ({
     window.scrollTo({ top: 0, behavior: 'auto' });
     setActiveImage(0);
     setFailedImageUrls([]);
+    setFailedHdUrls([]);
     setLightboxOpen(false);
     setActiveTab('details');
     setShowReviewForm(false);
@@ -164,6 +166,15 @@ const ProductDetail = ({
 
   const handleImageError = (url) => {
     setFailedImageUrls((prev) => (prev.includes(url) ? prev : [...prev, url]));
+  };
+
+  const handleStageImageError = (imgObj) => {
+    if (!imgObj) return;
+    if (imgObj.hdUrl && imgObj.hdUrl !== imgObj.url && !failedHdUrls.includes(imgObj.hdUrl)) {
+      setFailedHdUrls((prev) => [...prev, imgObj.hdUrl]);
+      return;
+    }
+    handleImageError(imgObj.url);
   };
 
   const handleSubmitReview = async (event) => {
@@ -281,11 +292,17 @@ const ProductDetail = ({
   const images = getProductImages(product).filter((img) => !failedImageUrls.includes(img.url));
   const safeImageIndex = images.length > 0 ? activeImage % images.length : 0;
   const currentImage = images[safeImageIndex];
+  const resolveStageSrc = (img) => {
+    if (!img) return '';
+    if (img.hdUrl && !failedHdUrls.includes(img.hdUrl)) return img.hdUrl;
+    return img.url;
+  };
+  const currentStageSrc = resolveStageSrc(currentImage);
   const isFavourite = favourites.includes(product.id);
 
   const canonicalUrl = `${SITE_ORIGIN}/product/${product.id}`;
   const ogImageUrl = (() => {
-    const firstUrl = currentImage?.url || images[0]?.url || '';
+    const firstUrl = currentStageSrc || resolveStageSrc(images[0]) || '';
     if (firstUrl.startsWith('http://') || firstUrl.startsWith('https://')) return firstUrl;
     if (firstUrl.startsWith('/')) return `${SITE_ORIGIN}${firstUrl}`;
     return `${SITE_ORIGIN}/logo.png`;
@@ -461,11 +478,11 @@ const ProductDetail = ({
                 {currentImage ? (
                   <>
                     <img
-                      src={currentImage.url}
+                      src={currentStageSrc}
                       alt={productName}
                       onClick={() => setLightboxOpen(true)}
                       className="h-full w-full cursor-zoom-in object-contain p-4 transition-transform duration-500 ease-m3-emphasized group-hover:scale-[1.03] sm:p-8"
-                      onError={() => handleImageError(currentImage.url)}
+                      onError={() => handleStageImageError(currentImage)}
                     />
                     <button
                       type="button"
@@ -873,9 +890,10 @@ const ProductDetail = ({
             <X className="size-6" />
           </button>
           <img
-            src={currentImage.url}
+            src={currentStageSrc}
             alt={productName}
             onClick={(e) => e.stopPropagation()}
+            onError={() => handleStageImageError(currentImage)}
             className="max-h-[88vh] max-w-[92vw] rounded-2xl bg-white object-contain p-3 shadow-2xl"
           />
           {images.length > 1 && (
